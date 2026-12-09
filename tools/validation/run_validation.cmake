@@ -1,0 +1,11 @@
+# Ejecuta prism_dump_response y valida con SciPy. Se omite si NumPy/SciPy no están instalados.
+execute_process(COMMAND ${PY} -c "import numpy, scipy" RESULT_VARIABLE has_scipy OUTPUT_QUIET ERROR_QUIET)
+if(NOT has_scipy EQUAL 0)
+    message(STATUS "NumPy/SciPy no disponibles: validación omitida")
+    return()
+endif()
+execute_process(COMMAND ${DUMP} OUTPUT_FILE ${OUT} RESULT_VARIABLE r1)
+execute_process(COMMAND ${PY} ${SCRIPT} ${OUT} RESULT_VARIABLE r2)
+if(NOT r1 EQUAL 0 OR NOT r2 EQUAL 0)
+    message(FATAL_ERROR "Validación SciPy fallida")
+endif()

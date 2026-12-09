@@ -6,6 +6,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+if(MSVC)
+    # Los literales de la interfaz están en UTF-8 (acentos, ñ): MSVC necesita /utf-8.
+    add_compile_options(/utf-8)
+endif()
+
 option(PRISM_BUILD_PLUGIN "Compilar el plugin JUCE (VST3/Standalone)" ON)
 option(PRISM_BUILD_TESTS "Compilar las pruebas" ON)
 
@@ -41,9 +46,31 @@ if(PRISM_BUILD_TESTS)
 endif()
 
 if(PRISM_BUILD_PLUGIN)
-    add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
+        add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
+    else()
+        include(FetchContent)
+        FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+                                  GIT_TAG 9.0.7 GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(JUCE)
+    endif()
     add_subdirectory(src/plugin)
     if(PRISM_BUILD_TESTS)
         add_subdirectory(tests/plugin)
+    endif()
+endif()
+
+# Herramienta de validación con SciPy (tools/validation/validate_filters.py)
+add_executable(prism_dump_response tools/validation/DumpResponse.cpp)
+target_link_libraries(prism_dump_response PRIVATE prism_core)
+
+if(PRISM_BUILD_TESTS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+        add_test(NAME scipy_validation
+                 COMMAND ${CMAKE_COMMAND} -DDUMP=$<TARGET_FILE:prism_dump_response> -DPY=${Python3_EXECUTABLE}
+                         -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/tools/validation/validate_filters.py
+                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/resp.csv
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/validation/run_validation.cmake)
     endif()
 endif()
