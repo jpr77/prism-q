@@ -1,0 +1,58 @@
+# ARCHITECTURE — PRISM Q
+
+## Visión general
+
+```
+             ┌──────────────────────── Hilo de audio (tiempo real) ────────────────────────┐
+ entrada ──► │ PluginProcessor ─► AudioEngine ─┬─ FilterEngine (IIR SVF 64-bit, fase mínima) │ ─► salida
+             │        │                         └─ LinearPhaseEngine (FIR particionado)      │
+             │        │                 Auto gain · Original (crossfade) · Medidores          │
+             │        └─► FIFO lock-free ─► SpectrumAnalyzer (UI)                             │
+             └──────────────────────────────────────────────────────────────────────────────┘
+                     ▲ atómicos (APVTS)                 ▲ IR nuevo (cola lock-free de JUCE)
+             ┌───────┴──────── Hilo de mensajes ─┐ ┌────┴──── Hilo de fondo ─────────────────┐
+             │ PluginEditor (UI), StateManager,   │ │ FirDesigner (diseño de FIR de fase      │
+             │ UndoManager                        │ │ lineal), en Fases 2+: análisis, IA      │
+             └────────────────────────────────────┘ └─────────────────────────────────────────┘
+```
+
+## Módulos
+
+| Módulo | Ubicación | Depende de JUCE | Fase | Responsabilidad |
+|---|---|---|---|---|
+| FilterEngine | `src/core/Svf.*`, `src/core/EqBand.*`, `src/core/FilterEngine.*` | No | 1 | Filtros SVF (Simper/TPT) en double, 6 tipos, pendientes 6–96 dB/oct, enrutamiento Stereo/L/R/Mid/Side por banda, suavizado de parámetros a tasa de control, crossfade al activar/cambiar tipo |
+| ResponseMath | `src/core/Response.*` | No | 1 | Respuesta en frecuencia exacta (analítica) de cada banda y de la curva total; base del gráfico, del auto gain y del diseño FIR |
+| FirDesigner (parte de AudioEngine) | `src/core/FirDesigner.*` | No | 1 | FIR simétrico (fase lineal) a partir de la magnitud objetivo; fuera del hilo de audio |
+| LoudnessMatcher | `src/core/AutoGain.*` | No | 1 (curva) / 4 (señal) | Fase 1: compensación estimada desde la curva (ruido rosa con ponderación K de BS.1770). Fase 4: basado en la señal |
+| AudioEngine | `src/plugin/AudioEngine.*` | Sí | 1 | Orquesta IIR/FIR, latencia, Original, auto gain, transiciones de modo |
+| SpectrumAnalyzer | `src/plugin/SpectrumAnalyzer.*` | Sí | 1 (tiempo real) / 2 (offline) | Analizador pre/post en la UI |
+| StateManager | `src/plugin/Parameters.*` | Sí | 1 | Definición de parámetros (APVTS), versión de estado, Undo/Redo |
+| PluginProcessor / PluginEditor | `src/plugin/` | Sí | 1 | Integración con el host, UI |
+| PsychoacousticEngine, ResonanceDetector, InstrumentClassifier | `src/analysis/` | Parcial | 2 | Análisis e IA (ONNX Runtime) |
+| EQOptimizer, CandidateGenerator | `src/intelligence/` | No | 3 | Optimización multiobjetivo y propuestas A/B/C |
+| DynamicEQ | `src/core/` | No | 4 | Ganancia dinámica por banda |
+| InstanceCommunication | `src/plugin/` | Sí | 5 | Registro compartido entre instancias del mismo proceso |
+| ReferenceAnalyzer | `src/analysis/` | Parcial | 6 | Referencias WAV/FLAC/MP3, separación de fuentes |
+| Testing | `tests/core`, `tests/plugin`, `tools/validation` | — | 1+ | Pruebas automáticas y validación en Python/SciPy |
+
+## Decisiones clave del DSP (detalle en docs/DECISIONS.md)
+- **Topología SVF (Andrew Simper, Cytomic, trapezoidal)** en lugar de biquads en forma directa: estable
+  bajo modulación rápida, bajo ruido numérico en graves y su respuesta es exactamente la del prototipo
+  analógico transformado por bilineal con pre-warping, lo que permite calcularla en forma cerrada.
+- **Suavizado a tasa de control**: frecuencia (dominio log), ganancia (dB) y Q (log) se suavizan con
+  una constante de ~20 ms; los coeficientes se recalculan cada 16 muestras solo mientras hay movimiento.
+  El contador es absoluto, por lo que el resultado es independiente del tamaño de bloque del host.
+- **Fase lineal**: FIR simétrico diseñado por muestreo en frecuencia (malla 4×, ventana Tukey) a partir de
+  la respuesta exacta; se carga en `juce::dsp::Convolution` (particionado no uniforme, cambio de IR con
+  crossfade interno). Latencia = (N−2)/2 muestras, reportada al host; el camino "Original" se retrasa igual.
+- **Sin limitador ni clipper**: el motor IIR trabaja en double y no satura internamente. El medidor de salida
+  marca clipping; el usuario decide.
+
+## Hilos
+- Audio: solo `processBlock`. Sin asignaciones (verificado por prueba).
+- Mensajes: UI, cambio de latencia (vía `AsyncUpdater`), Undo/Redo.
+- Fondo: diseño de FIR; en el futuro, análisis e inferencia ONNX.
+
+## Portabilidad
+Todo el código es C++20 estándar + JUCE. Windows x64 es el objetivo principal (MSVC 2022);
+la compilación Linux se usa para CI y pruebas; macOS (AU/VST3) requiere solo añadir el formato en CMake.
