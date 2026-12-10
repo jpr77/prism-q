@@ -688,6 +688,31 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
 
+    if (argc > 2 && juce::String (argv[1]) == "savestate")
+    {
+        // Genera una sesión de referencia (usada como fichero de compatibilidad en versiones posteriores)
+        PrismQAudioProcessor p;
+        p.prepareToPlay (48000.0, 512);
+        setBand (p, 0, FilterType::LowCut, 45.0f, 0.0f, 0.7071f, 2);
+        setBand (p, 1, FilterType::Bell, 320.0f, -3.5f, 1.6f);
+        setBand (p, 2, FilterType::HighShelf, 9000.0f, 2.0f, 0.7071f, 1, Placement::Mid);
+        setBand (p, 5, FilterType::Notch, 5200.0f, 0.0f, 9.0f);
+        setParam (p, params::kIntensity, 80.0f);
+        setParam (p, params::kOutGain, -1.5f);
+        setParam (p, params::kAutoGain, 1.0f);
+        const auto noise = pinkWithResonance (48000.0, 22.0, 3);
+        long allocs = 0;
+        p.getAnalysis().startListening();
+        feed (p, noise, {}, 512, allocs);
+        waitForAnalysis (p, 60000);
+        p.getProposals().waitForGeneration (10000);
+        pump (100);
+        juce::MemoryBlock mb;
+        p.getStateInformation (mb);
+        juce::File (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2])).replaceWithData (mb.getData(), mb.getSize());
+        std::printf ("Estado guardado (%d bytes)\n", (int) mb.getSize());
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[1]) == "render")
         return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : nullptr,
                          argc > 4 ? juce::String (argv[4]).getIntValue() : -1, argc > 5 && juce::String (argv[5]) == "simple");
