@@ -98,10 +98,17 @@ jobs:
         run: cmake --build build --config Release --parallel 3
       - name: Tests (arm64)
         run: ctest --test-dir build --output-on-failure
-      - name: Tests del núcleo y del análisis en x86_64 (Rosetta 2)
+      - name: Rosetta 2 (para ejecutar la parte x86_64)
+        run: |
+          sudo softwareupdate --install-rosetta --agree-to-license || true
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then echo "Rosetta 2 disponible"; else echo "::warning::Rosetta 2 no disponible"; fi
+      - name: Tests completos en x86_64 (Rosetta 2)
         run: |
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            pt=$(find build/tests/plugin -type f -perm -u+x \( -name prism_plugin_tests -o -name "PRISM Q plugin tests" \) | head -1)
+            echo "pruebas del plugin: $pt"; lipo -archs "$pt"
             (cd build && arch -x86_64 ./prism_core_tests && arch -x86_64 ./prism_analysis_tests)
+            arch -x86_64 "$pt"
           else
             echo "::warning::Rosetta 2 no está disponible en este runner: la parte x86_64 solo se ha compilado, no ejecutado"
           fi
@@ -116,24 +123,26 @@ jobs:
             codesign --force --deep --sign - --timestamp=none "$b"
             codesign --verify --deep --strict --verbose=2 "$b"
           done
+      - name: Registrar el AU en el sistema (lo exigen auval y pluginval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/src/plugin/PrismQ_artefacts/Release/AU/PRISM Q.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 5
+          auval -a | grep -i "Prq1" || { echo "::error::el sistema no registra el AU"; exit 1; }
       - name: pluginval VST3 y AU (strictness 10)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tools/ci/fetch_pluginval.sh macOS
           PV=./pv/pluginval.app/Contents/MacOS/pluginval
-          A=build/src/plugin/PrismQ_artefacts/Release
-          $PV --strictness-level 10 --skip-gui-tests --validate "$A/VST3/PRISM Q.vst3"
-          $PV --strictness-level 10 --skip-gui-tests --validate "$A/AU/PRISM Q.component"
+          $PV --strictness-level 10 --skip-gui-tests --validate "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3"
+          $PV --strictness-level 10 --skip-gui-tests --validate ~/Library/Audio/Plug-Ins/Components/"PRISM Q.component"
       - name: auval (arm64 y x86_64)
         run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build/src/plugin/PrismQ_artefacts/Release/AU/PRISM Q.component" ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar 2>/dev/null || true
-          sleep 3
-          auval -a | grep -i "Prq1" || { echo "::error::el sistema no registra el AU"; exit 1; }
           auval -strict -v aufx Prq1 Prsm
-          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 auval -strict -v aufx Prq1 Prsm; fi
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 auval -strict -v aufx Prq1 Prsm
+          else echo "::warning::sin Rosetta 2: auval solo en arm64"; fi
           rm -rf ~/Library/Audio/Plug-Ins/Components/"PRISM Q.component"
       - name: Auditoría de los binarios
         run: |

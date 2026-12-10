@@ -18,6 +18,7 @@ print((a[0].get('digest') or '').replace('sha256:','') if a else '')")
 case "${PLUGINVAL_TAG}/${os}" in
   v1.0.4/Windows) pinned=c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab ;;
   v1.0.4/Linux)   pinned=c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352 ;;
+  v1.0.4/macOS)   pinned=3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f ;;
   *) pinned="" ;;
 esac
 echo "pluginval ${PLUGINVAL_TAG} ${asset}: sha256 ${got}"
