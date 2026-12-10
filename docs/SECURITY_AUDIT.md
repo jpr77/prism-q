@@ -99,3 +99,50 @@ Ver `docs/LICENSING.md`. En resumen:
   accesible desde el entorno.
 - **Prueba sin red en Windows y macOS:** solo análisis estático de importaciones.
 - **DAW reales** (Reaper, Live, Logic, Cubase): no disponibles. Solo pluginval, auval y el verificador de Synkopa.
+
+## 6. Resultados de compilación y pruebas
+
+La compilación de distribución final es el **commit `369175df83457c4365d55f73674cc60ce9c36267`**, en la ejecución
+https://github.com/jpr77/prism-q/actions/runs/48665752363.
+
+| Plataforma | ctest | pluginval (strictness 10) | Otras | Auditoría del binario |
+|---|---|---|---|---|
+| Windows x64 (windows-2022, MSVC) | 4/4 | VST3: SUCCESS | — | sin problemas; commit incrustado |
+| macOS Universal (macos-15, arm64) | 4/4 en arm64 | VST3: SUCCESS. AU: SUCCESS | Pruebas del núcleo (18), análisis (24) y plugin en **x86_64 con Rosetta 2**: 0 fallos. `auval -strict`: SUCCEEDED en arm64 y en x86_64. `lipo`: x86_64 + arm64. Mínimo: macOS 10.15 (Intel) y 11.0 (Apple Silicon). Firma ad hoc válida | sin problemas (VST3 y AU) |
+| Linux x64 (ubuntu-22.04, GCC 12) | 4/4 **sin red** | VST3: SUCCESS | glibc ≥ 2.35 | sin problemas (antes y después de `strip`) |
+
+En local (Linux x86_64) se ejecutó además:
+- `ctest` completo sin red: 4/4.
+- pluginval strictness 10 sin red: SUCCESS.
+- ASan + UBSan.
+- Una build con FMA forzada para reproducir el fallo de Apple Silicon.
+
+Las pruebas cubren lo siguiente:
+- frecuencias de muestreo de 44,1 a 192 kHz;
+- bloques de 1 a 4096 muestras;
+- mono y estéreo (prueba nueva `Dist_MonoAndStereo`);
+- persistencia, incluido un estado real de la Fase 3;
+- undo/redo;
+- automatización concurrente (prueba nueva);
+- identidad bit a bit;
+- cero asignaciones en el hilo de audio;
+- regresiones de las fases 1–5.
+
+**Verificador de Synkopa** (`synkopa-plugin-check` @ 5353f418, mismo procedimiento que el CI del catálogo):
+
+| | scan | instantiate | audio | rates | state | editor | screenshot | teardown |
+|---|---|---|---|---|---|---|---|---|
+| Windows x64 (2 ejecuciones) | OK | OK | OK | OK | OK | OK | OK | OK |
+| Linux x64, ejecución final | OK | OK | OK | OK | OK | OK | OK | OK |
+| Linux x64, 18 ejecuciones en total | OK | OK | OK | OK | OK | **2 fallos intermitentes** | | |
+
+El fallo intermitente del editor en Linux se describe en `docs/LIMITATIONS.md`.
+
+**Hashes (SHA256SUMS.txt del artefacto final):**
+```
+9a44fdb606bd26996d7b1728da2fb0f41a913383cbc9d07e77c1ea047758d96c  PRISM-Q-VST3-Windows-x64.zip
+b7b39fd1e3dbe3856117ca65511fa1e67766b895e4edc16153da64c0fbc9b768  PRISM-Q-VST3-macOS-Universal.zip
+2f1e0f15f08a11d00eacdda0d4dd1a5c1703e33193d49a89073aca3539c2bcbc  PRISM-Q-AU-macOS-Universal.zip
+30c38cc9ea0422a1294c049995e046a003f6ab31735279b7665aba5d0a65f626  PRISM-Q-VST3-Linux-x64.zip
+8f0b542c1ca87e8476fc40c17bf3865c626eee9a7e46c4ffedc86ca824b357b0  THIRD-PARTY-LICENSES.txt
+```

@@ -89,3 +89,8 @@ Linux x64. En macOS solo admite VST3 de Apple Silicon y sin editor nativo. Su ca
 - abrir el PR en `awesome-free-vst`.
 
 Nada de esto se ha hecho ni se ha enviado a Synkopa.
+
+**Resultado del verificador** (detalle en `docs/SECURITY_AUDIT.md`):
+- **Windows x64:** "works" en las 8 comprobaciones, en dos ejecuciones.
+- **Linux x64:** "works" en la ejecución final, pero el editor se cerró en 2 de 18 ejecuciones (error X11
+  intermitente, ver `docs/LIMITATIONS.md`). Hasta resolverlo, la compatibilidad en Linux **no está garantizada**.

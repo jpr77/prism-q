@@ -88,3 +88,15 @@
   consultar el registro desde el entorno de desarrollo.
 - **pluginval con `--skip-gui-tests`** en CI: los runners no tienen pantalla real. El editor sí se abre y se
   captura con el verificador de Synkopa (Xvfb) y en las pruebas de renderizado propias.
+- **Synkopa en Linux: el editor se cerró de forma intermitente.**
+  - El verificador (`synkopa-plugin-check`, commit 5353f418) dio "works" en Windows.
+  - En Linux, todas las comprobaciones de audio, frecuencias y estado pasaron, pero en 2 de 18 ejecuciones el
+    proceso terminó al abrir el editor. El error fue de X11: `BadAtom` en `X_ChangeProperty` con átomo 0. Lo
+    lanza el manejador por defecto de Xlib, y JUCE no instala uno propio dentro de un plugin.
+  - No se reprodujo con gdb ni con xtrace, ni en 12 repeticiones seguidas, ni en la ejecución final de distribución. Apunta a una carrera dependiente del
+    momento: hay un camino en `XWindowSystem::removeWindowDecorations` de JUCE que usa `atoms.windowType` sin
+    comprobar que exista, aunque no se ha confirmado que sea la causa.
+  - Hasta resolverlo, **no se puede afirmar que PRISM Q sea compatible con Synkopa en Linux**.
+- **Importaciones de red heredadas de JUCE.** El binario de Windows importa WinINet y Winsock, y el de macOS
+  enlaza WebKit, porque `juce_core` y `juce_gui_extra` lo hacen de forma incondicional. PRISM Q no llama a
+  esas funciones. Quitarlas exigiría modificar JUCE.
