@@ -399,3 +399,44 @@ TEST (Analysis_PerformanceAndNoAudioThreadUse)
     CHECK_LT (sec, 20.0);
 }
 
+
+TEST (Phase5_NoFalseNoiseWithDigitalSilence)
+{
+    // Pausas en silencio digital (pista editada o con puerta): no hay ruido que medir
+    const double fs = 48000;
+    auto x = melody (fs, 12, 5);
+    for (size_t i = 0; i < x.size(); ++i)
+        if (std::fmod ((double) i / fs, 3.0) > 2.2) x[i] = 0.0f;
+    const auto r = analyze (x, {}, fs, tagger());
+    CHECK (r.valid);
+    prismtest::metric ("Ruido de fondo medido con pausas en silencio digital", r.spectrum.noiseFloorDbfs, "dBFS");
+    CHECK (r.spectrum.noiseFloorDbfs <= -140.0);
+    for (const auto& f : r.findings) CHECK (f.type != FindingType::Noise);
+    // Con ruido real en las pausas sí se mide
+    auto y = x;
+    auto bg = noise (12, fs, 0.0003, 6, true); // por debajo de la compuerta de actividad: es ruido de pausa
+    for (size_t i = 0; i < y.size(); ++i) y[i] += bg[i];
+    const auto r2 = analyze (y, {}, fs, tagger());
+    prismtest::metric ("Ruido de fondo medido con ruido rosa en las pausas", r2.spectrum.noiseFloorDbfs, "dBFS");
+    CHECK (r2.spectrum.noiseFloorDbfs > -95.0 && r2.spectrum.noiseFloorDbfs < -60.0);
+}
+
+TEST (Phase5_NasalOnlyWhereItIsAProblem)
+{
+    // El mismo espectro con exceso en 0,8–2 kHz: es "nasal" en una voz, pero timbre propio en una trompeta
+    AnalysisResult r;
+    r.sampleRate = 48000;
+    r.durationSec = 10;
+    r.spectrum.activeSeconds = 10;
+    r.spectrum.devMid = 8.0;
+    auto has = [&] (Instrument i)
+    {
+        for (const auto& f : detectFindings (r, i)) if (f.type == FindingType::Nasal) return true;
+        return false;
+    };
+    CHECK (has (Instrument::FemaleVocal));
+    CHECK (has (Instrument::Piano));
+    CHECK (! has (Instrument::Winds));
+    CHECK (! has (Instrument::Strings));
+    CHECK (! has (Instrument::ElectricGuitar));
+}

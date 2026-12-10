@@ -2,10 +2,12 @@
 
 Ecualizador VST3 con análisis inteligente (en desarrollo por fases). Código, algoritmos e interfaz propios.
 
-**Estado: Fase 3 completa** — pulsa **ANALYZE** mientras suena la pista: PRISM Q identifica el
+**Estado: Fase 5 completa** — pulsa **ANALYZE** mientras suena la pista: PRISM Q identifica el
 instrumento, mide la señal, detecta problemas y propone **tres ecualizaciones distintas (A/B/C)** con
 nombres adaptados al instrumento. Las escuchas a igual sonoridad frente al original, también a ciegas, y
-solo la que elijas pasa a las bandas (con deshacer). Ver [ROADMAP.md](ROADMAP.md) para las fases 4–7.
+solo la que elijas pasa a las bandas (con deshacer). Desde la Fase 4 se puede personalizar todo a mano (bloquear bandas, escuchar una banda aislada,
+restaurar…) y desde la Fase 5 cada propuesta explica qué corrige y por qué, a partir de lo medido. Ver
+[ROADMAP.md](ROADMAP.md).
 
 ![Interfaz Fase 3](docs/img/ui_phase3.png)
 
@@ -70,7 +72,15 @@ Si faltan cabeceras X11 opcionales, usa `-DPRISM_LINUX_MINIMAL_X11=ON` y define 
 5. El botón **AVANZADO/SIMPLE** (arriba a la derecha) muestra u oculta la edición detallada.
 
 Las curvas salen de un optimizador numérico sobre el análisis; las intenciones por instrumento son reglas
-escritas a mano, no un modelo entrenado, y todavía no se han validado con pruebas de escucha ciegas.
+escritas a mano que se adaptan a la grabación (si ya tiene cuerpo, "Cálida" no añade más), no un modelo
+entrenado, y todavía no se han validado con pruebas de escucha ciegas. Cada tarjeta explica, con los valores
+medidos, qué corrige ("Suaviza una resonancia persistente en 1,3 kHz…") y qué conserva. Si el instrumento se
+identificó con poca confianza, las propuestas son más prudentes y la interfaz lo avisa.
+
+**Evaluación:** `prism_bench` compara las propuestas con las de la Fase 3 en problemas conocidos y en
+grabaciones reales ([docs/BENCH_PHASE5.md](docs/BENCH_PHASE5.md), resumen en
+[docs/PHASE5_AUDIT.md](docs/PHASE5_AUDIT.md)) y prepara una prueba de escucha a ciegas
+(`prism_bench kit …`).
 
 ![Modo simple](docs/img/ui_phase3_simple.png)
 

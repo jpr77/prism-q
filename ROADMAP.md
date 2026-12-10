@@ -8,7 +8,7 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 | 2 | Captura + análisis en segundo plano: espectro multirresolución, BS.1770/LRA, YIN, transientes (HPSS), estéreo, ruido, ResonanceDetector (armónicos vs. resonancias), InstrumentClassifier (musicnn MTT_vgg nativo + reglas acústicas), panel de resultados y corrección manual | **Completa** (Linux; Windows vía CI) |
 | 3 | EQOptimizer multiobjetivo + CandidateGenerator (3 curvas independientes A/B/C, nombres por instrumento), comparación A/B/C/Original a igual sonoridad, ciego, aplicar con deshacer, modo Simple/Avanzado | **Completa** (Linux; Windows vía CI) |
 | 4 | Control manual profesional y experiencia híbrida: edición gráfica completa, Band Pass, activar/desactivar, selección múltiple, valores exactos, personalización de propuestas, bloqueo de bandas, Band Solo, deshacer por gesto, auto gain sobre la señal | **Completa** (Linux; Windows vía CI) |
-| 5 | Inteligencia musical y psicoacústica de las propuestas, banco de evaluación con audio real y comparación con la Fase 3 | En curso |
+| 5 | Inteligencia musical y psicoacústica de las propuestas: hallazgos nasal y brillo, ruido de fondo corregido, intenciones adaptativas, estrategia conservadora, explicaciones, banco de evaluación frente a la Fase 3 y kit de escucha a ciegas | **Completa** (Linux; Windows vía CI) |
 | 6 | DynamicEQ por banda, compensación de sonoridad medida en tiempo real, protección de transientes | Pendiente |
 | 7 | Comunicación entre instancias, detección de conflictos, propuestas complementarias | Pendiente |
 | 8 | Referencias (WAV/FLAC/MP3), separación de fuentes opcional | Pendiente |
@@ -46,3 +46,11 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 - [x] Bloqueo, personalización conservada, restauración, "tu versión" a igual sonoridad, persistencia.
 - [x] Band Solo sin subida de nivel, sin saltos y sin asignaciones; auto gain sobre la señal analizada.
 - [x] pluginval nivel 10.
+
+## Fase 5 — criterios de salida
+- [x] Auditoría documentada (docs/PHASE5_AUDIT.md) y banco reproducible frente al algoritmo de la Fase 3 congelado.
+- [x] Cada mejora medida por separado; lo que no mostró beneficio (ponderación ERB, cambios del detector de resonancias) no se adoptó.
+- [x] Explicaciones derivadas de la curva final; estrategia conservadora con confianza baja.
+- [x] Silencio rechazado; señal 30 dB más baja → mismas propuestas; pico tras igualar sonoridad +1,2 dB de media.
+- [x] Kit de escucha a ciegas a −23 LUFS preparado.
+- [ ] Resultados de la escucha a ciegas con personas.

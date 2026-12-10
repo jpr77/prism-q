@@ -48,15 +48,14 @@ namespace
                 return { Look { "Profundo", "Refuerza la fundamental grave y suaviza los medios.",
                                 { { FT::LowShelf, 70, 2.0, 0.7071 }, { FT::Bell, 900, -1.0, 1.0 } } },
                          Look { "Equilibrado", "Corrige los problemas detectados sin cambiar el carácter.", {} },
-                         Look { "Pegada", "Menos barro en 250–300 Hz y más ataque en 1–1,5 kHz.",
+                         Look { "Pegada y definición", "Menos barro en 250–300 Hz y más ataque en 1–1,5 kHz.",
                                 { { FT::Bell, 110, 1.5, 1.1 }, { FT::Bell, 280, -2.0, 1.0 }, { FT::Bell, 1200, 2.5, 1.2 } } } };
             case Family::Drums:
-                return { Look { "Orgánico", "Sonido de sala, mínima intervención.", {} },
-                         Look { "Ajustado", "Quita la caja de 400 Hz y define un poco el ataque.",
-                                { { FT::Bell, 400, -2.0, 1.0 }, { FT::Bell, 4000, 1.0, 1.0 } } },
-                         Look { "Moderno", "Grave firme, medios limpios y agudos brillantes.",
-                                { { FT::LowShelf, 80, 2.0, 0.7071 }, { FT::Bell, 450, -2.0, 1.0 },
-                                  { FT::Bell, 5000, 2.0, 1.0 }, { FT::HighShelf, 11000, 2.0, 0.7071 } } } };
+                return { Look { "Orgánica", "Sonido de sala, mínima intervención.", {} },
+                         Look { "Impacto", "Más peso en el golpe grave y menos caja en 400 Hz.",
+                                { { FT::Bell, 80, 2.0, 1.0 }, { FT::Bell, 400, -2.0, 1.0 } } },
+                         Look { "Definición", "Ataque más claro en 3–5 kHz, medios limpios y brillo.",
+                                { { FT::Bell, 450, -1.5, 1.0 }, { FT::Bell, 4000, 2.0, 1.0 }, { FT::HighShelf, 10000, 1.5, 0.7071 } } } };
             case Family::Keys:
                 return { Look { "Suave", "Agudo redondeado y algo de cuerpo.",
                                 { { FT::HighShelf, 7000, -1.5, 0.7071 }, { FT::Bell, 250, 1.0, 0.8 } } },
@@ -67,7 +66,7 @@ namespace
                 return { Look { "Natural", "Corrige solo lo evidente.", {} },
                          Look { "Cuerpo", "Más peso en 150–200 Hz y un agudo más suave.",
                                 { { FT::Bell, 180, 2.0, 0.8 }, { FT::HighShelf, 8000, -1.0, 0.7071 } } },
-                         Look { "Presencia", "Menos barro y más definición en 3 kHz.",
+                         Look { "Claridad", "Menos barro y más definición en 3 kHz.",
                                 { { FT::Bell, 250, -1.5, 1.0 }, { FT::Bell, 3000, 2.5, 1.0 }, { FT::HighShelf, 10000, 1.5, 0.7071 } } } };
             case Family::Synth:
                 return { Look { "Cálido", "Medios graves redondos y agudo atenuado.",
@@ -77,9 +76,10 @@ namespace
                                 { { FT::Bell, 300, -1.5, 1.0 }, { FT::Bell, 2500, 2.0, 1.0 }, { FT::HighShelf, 10000, 2.0, 0.7071 } } } };
             case Family::Mix:
                 return { Look { "Transparente", "Solo correcciones mínimas.", {} },
-                         Look { "Equilibrado", "Equilibra las zonas que sobresalen sin aplanar la mezcla.", {} },
-                         Look { "Energía", "Grave firme, medios más limpios y brillo.",
-                                { { FT::LowShelf, 80, 1.5, 0.7071 }, { FT::Bell, 400, -1.0, 0.9 }, { FT::HighShelf, 10000, 2.0, 0.7071 } } } };
+                         Look { "Cálida", "Medios graves algo más presentes y un agudo más suave.",
+                                { { FT::Bell, 180, 1.2, 0.8 }, { FT::HighShelf, 8000, -1.2, 0.7071 } } },
+                         Look { "Moderna", "Grave firme, medios más limpios y brillo.",
+                                { { FT::LowShelf, 70, 1.5, 0.7071 }, { FT::Bell, 350, -1.0, 0.9 }, { FT::HighShelf, 10000, 2.0, 0.7071 } } } };
             case Family::Orchestral:
             case Family::Unknown:
             default:
@@ -151,10 +151,17 @@ namespace
     {
         const SuggestInput& in;
         Family family;
-        std::vector<double> f, L, wa, fitW, timbreW, dev;
+        double confScale = 1.0;
+        std::vector<double> f, L, wa, fitW, timbreW, dev, relevance;
         double lMax = 0;
+        bool perceptual = true, responsive = true;
 
-        explicit Context (const SuggestInput& input) : in (input), family (familyOf (input.instrument)) {}
+        explicit Context (const SuggestInput& input)
+            : in (input),
+              // Con confianza baja se usan intenciones genéricas y más suaves (estrategia conservadora)
+              family (input.confidence < 0.3 ? Family::Unknown : familyOf (input.instrument)),
+              confScale (std::clamp ((input.confidence - 0.2) / 0.4, 0.35, 1.0)),
+              perceptual (input.perceptualWeighting), responsive (input.responsiveIntentions) {}
 
         double interp (double x, const std::vector<double>& xs, const std::vector<double>& ys) const
         {
@@ -190,7 +197,8 @@ namespace
                 wa.push_back (smoothstep ((l - (lMax - 55.0)) / 35.0));
                 timbreW.push_back (smoothstep ((l - (lMax - 22.0)) / 16.0));
             }
-            for (double w : wa) fitW.push_back (0.12 + 0.88 * w);
+            relevance = perceptualRelevance();
+            for (size_t i = 0; i < f.size(); ++i) fitW.push_back (0.12 + 0.88 * (perceptual ? relevance[i] : wa[i]));
             // Las resonancias detectadas pesan más: son el problema concreto que el usuario ve en el análisis.
             for (const auto& fd : in.findings)
                 if (fd.type == FindingType::Resonance && fd.severity >= 0.15 && fd.freqLo > 0)
@@ -198,6 +206,74 @@ namespace
                         if (f[i] >= fd.freqLo / 1.15 && f[i] <= fd.freqHi * 1.15)
                             fitW[i] *= 1.0 + 4.0 * fd.severity;
             dev = localDeviation (L);
+        }
+
+        /**
+         * Relevancia perceptiva por frecuencia (Fase 5), 0..1.
+         * Escala ERB-rate de Glasberg y Moore (1990): E(f) = 21,4·log10(1 + 0,00437·f). Patrón de excitación con
+         * dispersión del enmascaramiento de 25 dB/ERB hacia abajo y 10 dB/ERB hacia arriba (valores habituales en
+         * los modelos de enmascaramiento simultáneo). Relevancia = sonoridad específica aproximada (E^0,23, Zwicker)
+         * × densidad de ERB por octava normalizada (la malla es logarítmica; el oído resuelve en ERB) × cuánto
+         * sobresale la señal de lo que enmascaran sus vecinas. Así un valle rodeado de zonas fuertes o una zona
+         * muy débil pesan menos que donde se oye el detalle.
+         */
+        std::vector<double> perceptualRelevance() const
+        {
+            const size_t n = f.size();
+            std::vector<double> erb (n), pw (n), exc (n, 0.0), others (n, 0.0), out (n);
+            for (size_t i = 0; i < n; ++i)
+            {
+                erb[i] = 21.4 * std::log10 (1.0 + 0.00437 * f[i]);
+                pw[i] = std::pow (10.0, (L[i] - lMax) / 10.0);
+            }
+            for (size_t i = 0; i < n; ++i)
+                for (size_t j = 0; j < n; ++j)
+                {
+                    const double dz = erb[i] - erb[j]; // >0: i por encima del enmascarador j
+                    const double attDb = dz >= 0 ? 10.0 * dz : 25.0 * -dz;
+                    if (attDb > 60.0) continue;
+                    const double e = pw[j] * std::pow (10.0, -attDb / 10.0);
+                    exc[i] += e;
+                    if (std::abs (dz) > 0.5) others[i] += e; // lo que aportan las vecinas (fuera de su propio ERB)
+                }
+            double maxRel = 1e-30;
+            for (size_t i = 0; i < n; ++i)
+            {
+                const double density = (21.4 / std::log (10.0)) * (0.00437 * f[i] * std::log (2.0)) / (1.0 + 0.00437 * f[i]);
+                const double loud = std::pow (exc[i], 0.23);
+                const double ownOverMask = 10.0 * std::log10 ((pw[i] + 1e-30) / (others[i] * 0.1 + 1e-30)); // umbral ≈ −10 dB
+                const double audible = smoothstep ((ownOverMask + 6.0) / 12.0);
+                out[i] = loud * std::sqrt (density) * (0.3 + 0.7 * audible);
+                maxRel = std::max (maxRel, out[i]);
+            }
+            for (size_t i = 0; i < n; ++i)
+                out[i] = std::clamp (out[i] / maxRel, 0.0, 1.0) * (wa[i] > 0.02 ? 1.0 : wa[i] / 0.02); // sin señal → sin peso
+            return out;
+        }
+
+        /** Factor total de una intención: confianza × presencia de señal × necesidad × separación de papeles.
+            La separación (que acentúa intenciones cuando dos propuestas quedan iguales) no reamplifica una
+            intención que la grabación ya ha atenuado: si el audio dice que sobra, se respeta. */
+        double moveFactor (const Move& m, double separationScale) const
+        {
+            const double need = responsive ? needFactor (m) : 1.0;
+            return confScale * presenceGuard (m) * need * (need >= 0.75 ? separationScale : 1.0);
+        }
+
+        /** Necesidad de una intención en su zona: si allí ya sobra lo que la intención añadiría, se reduce. */
+        double needFactor (const Move& m) const
+        {
+            double lo = m.freq / 1.4, hi = m.freq * 1.4;
+            if (m.type == FT::HighShelf) { lo = m.freq; hi = 20000.0; }
+            if (m.type == FT::LowShelf) { lo = 20.0; hi = m.freq; }
+            double s = 0, w = 0;
+            for (size_t i = 0; i < f.size(); ++i)
+                if (f[i] >= lo && f[i] <= hi) { s += wa[i] * dev[i]; w += wa[i]; }
+            const double d = w > 0 ? s / w : 0.0; // dB sobre la forma amplia del propio espectro
+            const double sign = m.gainDb >= 0 ? 1.0 : -1.0;
+            // Solo atenúa (nunca exagera): el banco de pruebas mostró que amplificar hasta ×1,5 aumentaba la
+            // intervención en señales sin problemas sin mejorar la corrección.
+            return std::clamp (1.0 - sign * d / 4.0, 0.0, 1.0);
         }
 
         /** Desviación local: nivel menos la mediana en ±1 oct, suavizada a ±1/3 oct. */
@@ -289,6 +365,10 @@ namespace
                         addShape (fix, FT::Bell, 3000, std::min (maxBoost, 0.35 * std::abs (fd.valueDb)) * a * s, 0.9); break;
                     case FindingType::LackOfAir:
                         addShape (fix, FT::HighShelf, 10000, std::min (maxBoost, 0.3 * std::abs (fd.valueDb)) * a * s, 0.7071); break;
+                    case FindingType::Nasal:
+                        addShape (fix, FT::Bell, 1150, -std::min (maxCut, 0.7 * fd.valueDb) * a * s, 1.3); break;
+                    case FindingType::Brightness:
+                        addShape (fix, FT::HighShelf, 6000, -std::min (maxCut, 0.6 * fd.valueDb) * a * s, 0.7071); break;
                     case FindingType::Sibilance:
                         addShape (fix, FT::Bell, 7000, -std::min (3.0, 0.3 * std::max (0.0, fd.valueDb - 6.0)) * a * s, 2.0); break;
                     default: break; // ruido, saturación, dinámica, fase: no se corrigen con ecualización estática
@@ -308,7 +388,7 @@ namespace
 
             // Intención tonal de la propuesta
             for (const auto& m : look.moves)
-                addShape (t, m.type, m.freq, m.gainDb * role.moveScale * presenceGuard (m), m.q);
+                addShape (t, m.type, m.freq, m.gainDb * moveFactor (m, role.moveScale), m.q);
 
             // No realzar donde no hay señal; respetar los límites del papel
             for (size_t i = 0; i < n; ++i)
@@ -411,6 +491,109 @@ namespace
         return sc;
     }
 
+    std::string fmtDb1 (double g)
+    {
+        char buf[32];
+        std::snprintf (buf, sizeof buf, "%.1f", std::abs (g));
+        for (char* p = buf; *p; ++p) if (*p == '.') *p = ',';
+        return buf;
+    }
+
+    /** Explicaciones derivadas de lo detectado y de lo que la curva hace de verdad (no texto fijo). */
+    std::vector<std::string> explain (const Context& cx, const Look& look, const Role& role, const std::vector<double>& curve, int numBands)
+    {
+        std::vector<std::string> out;
+        const auto& f = cx.f;
+        auto meanIn = [&] (double lo, double hi)
+        {
+            double s = 0, w = 0;
+            for (size_t i = 0; i < f.size(); ++i)
+                if (f[i] >= lo && f[i] <= hi) { const double wi = std::max (0.05, cx.wa[i]); s += wi * curve[i]; w += wi; }
+            return w > 0 ? s / w : 0.0;
+        };
+        auto minIn = [&] (double lo, double hi)
+        {
+            double m = 0;
+            for (size_t i = 0; i < f.size(); ++i) if (f[i] >= lo && f[i] <= hi) m = std::min (m, curve[i]);
+            return m;
+        };
+        for (const auto& fd : cx.in.findings)
+        {
+            if (fd.severity < 0.15) continue;
+            std::string s;
+            switch (fd.type)
+            {
+                case FindingType::Resonance:
+                    if (const double d = minIn (fd.freqLo, fd.freqHi); d <= -0.7)
+                        s = "Suaviza una resonancia persistente en " + fmtHz (std::sqrt (fd.freqLo * fd.freqHi)) + " (sobresalía "
+                            + fmtDb1 (fd.valueDb) + " dB): −" + fmtDb1 (d) + " dB";
+                    break;
+                case FindingType::LowMidExcess:
+                    if (const double d = meanIn (250, 800); d <= -0.7)
+                        s = "Reduce la acumulación de medios graves (barro): estaba " + fmtDb1 (fd.valueDb) + " dB por encima de sus vecinas";
+                    break;
+                case FindingType::BassBuildup:
+                    if (const double d = meanIn (60, 250); d <= -0.7)
+                        s = "Controla el exceso de graves en 60–250 Hz (+" + fmtDb1 (fd.valueDb) + " dB sobre sus vecinas)";
+                    break;
+                case FindingType::Harshness:
+                    if (const double d = meanIn (2000, 5000); d <= -0.7)
+                        s = "Suaviza la dureza en 2–5 kHz sin quitar definición del resto";
+                    break;
+                case FindingType::Nasal:
+                    if (const double d = meanIn (800, 2000); d <= -0.7)
+                        s = "Reduce el carácter nasal en 0,8–2 kHz (+" + fmtDb1 (fd.valueDb) + " dB sobre sus vecinas)";
+                    break;
+                case FindingType::Brightness:
+                    if (const double d = meanIn (5000, 10000); d <= -0.7)
+                        s = "Atenúa un brillo excesivo y sostenido en 5–10 kHz";
+                    break;
+                case FindingType::Sibilance:
+                    if (const double d = minIn (5000, 10000); d <= -0.7)
+                        s = "Atenúa algo la sibilancia (corrección estática; la dinámica llegará con la EQ dinámica)";
+                    break;
+                case FindingType::LackOfClarity:
+                    if (const double d = meanIn (2000, 5000); d >= 0.7)
+                        s = "Mejora la definición en 2–5 kHz (estaba " + fmtDb1 (fd.valueDb) + " dB por debajo de sus vecinas)";
+                    break;
+                case FindingType::LackOfAir:
+                    if (const double d = meanIn (10000, 16000); d >= 0.7)
+                        s = "Añade aire por encima de 10 kHz, donde faltaba energía";
+                    break;
+                default: break;
+            }
+            if (! s.empty()) out.push_back (s);
+        }
+        // Intención de la propuesta y cómo se adaptó al audio
+        for (const auto& m : look.moves)
+        {
+            const double guard = cx.presenceGuard (m), need = cx.responsive ? cx.needFactor (m) : 1.0;
+            const double eff = m.gainDb * cx.moveFactor (m, role.moveScale);
+            if (guard < 0.2) continue; // zona sin señal: no aplica
+            if (need < 0.35 && std::abs (m.gainDb) >= 1.0)
+                out.push_back (std::string (m.gainDb > 0 ? "No realza " : "No recorta ") + (m.type == FT::HighShelf ? "por encima de " : m.type == FT::LowShelf ? "por debajo de " : "en ")
+                               + fmtHz (m.freq) + (m.gainDb > 0 ? ": esa zona ya sobresale en esta grabación" : ": esa zona ya está por debajo de sus vecinas"));
+            else if (std::abs (eff) >= 0.6
+                     && (m.type == FT::HighShelf ? meanIn (m.freq * 1.2, 16000.0) : m.type == FT::LowShelf ? meanIn (30.0, m.freq / 1.2) : meanIn (m.freq / 1.2, m.freq * 1.2))
+                                * (eff > 0 ? 1.0 : -1.0) >= 0.4) // solo si la curva final de verdad lo hace
+                out.push_back (std::string ("Intención «") + look.name + "»: " + (eff > 0 ? "+" : "−") + fmtDb1 (eff) + " dB "
+                               + (m.type == FT::HighShelf ? "por encima de " : m.type == FT::LowShelf ? "por debajo de " : "alrededor de ") + fmtHz (m.freq)
+                               + (need < 0.75 ? (m.gainDb > 0 ? " (reducida: esa zona ya sobresale)" : " (reducida: esa zona ya está baja)") : ""));
+        }
+        // Lo que conserva
+        double lowMax = 0, lowW = 0;
+        for (size_t i = 0; i < f.size(); ++i)
+            if (f[i] >= 80 && f[i] <= 300) { lowMax = std::max (lowMax, std::abs (curve[i])); lowW += cx.wa[i]; }
+        if (lowMax < 0.5 && lowW > 10 && numBands > 0)
+            out.push_back ("Conserva el cuerpo natural (80–300 Hz sin cambios)");
+        if (numBands == 0)
+            out.push_back ("No interviene: con esta intención no hay nada que justifique una corrección");
+        else if (out.empty())
+            out.push_back ("Ajuste leve del equilibrio general: no hay problemas marcados que corregir");
+        if (out.size() > 5) out.resize (5);
+        return out;
+    }
+
     void makeCandidate (const Context& cx, int k, double moveScale, double correctionScale, Candidate& out, FitReport& rep)
     {
         auto role = roleFor (k);
@@ -497,6 +680,7 @@ namespace
         out.curveDb = responseDb (bands, cx.f, cx.in.sampleRate);
         for (size_t i = 0; i < out.curveDb.size(); ++i) out.curveDb[i] += lockedDb[i]; // lo que se oirá, con lo bloqueado
         out.scores = score (cx, out.curveDb, rep, out.numBands);
+        out.reasons = explain (cx, look, role, out.curveDb, out.numBands);
         {
             BandArray all = out.bands;
             int slot = out.numBands;
@@ -603,6 +787,7 @@ CandidateSet generateCandidates (const SuggestInput& input)
             for (int j = i + 1; j < 3; ++j) m = std::min (m, distance (i, j));
         set.minDistanceDb = m;
     }
+    set.conservative = input.confidence < 0.6;
     set.valid = true;
     set.processingSec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
     return set;

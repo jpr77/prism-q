@@ -108,3 +108,11 @@ endif()
 
 add_executable(prism_analyze tools/analyze/AnalyzeFile.cpp)
 target_link_libraries(prism_analyze PRIVATE prism_analysis)
+
+# Banco de pruebas de las propuestas (Fase 5): compara con la copia congelada del algoritmo de la Fase 3
+add_executable(prism_bench
+    tools/bench/BenchProposals.cpp
+    tools/bench/phase3/Phase3EqOptimizer.cpp
+    tools/bench/phase3/Phase3CandidateGenerator.cpp)
+target_include_directories(prism_bench PRIVATE tools/bench)
+target_link_libraries(prism_bench PRIVATE prism_analysis)

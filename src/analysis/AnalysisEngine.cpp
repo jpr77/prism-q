@@ -79,6 +79,16 @@ std::vector<Finding> detectFindings (const AnalysisResult& r, Instrument inst)
     if (! lowInstrument && ! drums)
         add (FindingType::LackOfClarity, ramp (-sp.devPresence, 4.0, 10.0), 2000, 5000, sp.devPresence,
              fmt ("Falta de claridad/presencia: 2–5 kHz %+.1f dB respecto a las bandas vecinas", sp.devPresence));
+    // Nasal (Fase 5): 800 Hz–2 kHz sobresale de sus vecinas. Solo en voces, guitarra acústica y piano: en
+    // vientos, cuerdas, guitarra eléctrica o sintetizadores ese realce suele ser el timbre propio del instrumento.
+    if (fam == Family::Vocal || inst == Instrument::AcousticGuitar || inst == Instrument::Piano)
+        add (FindingType::Nasal, ramp (sp.devMid, 3.0, 9.0), 800, 2000, sp.devMid,
+             fmt ("Sonido nasal: 0,8–2 kHz %+.1f dB respecto a las bandas vecinas", sp.devMid));
+    // Exceso de brillo (Fase 5): 5–10 kHz por encima de sus vecinas de forma sostenida (la sibilancia son picos)
+    if (inst != Instrument::HiHat && inst != Instrument::Percussion && r.sampleRate >= 24000)
+        add (FindingType::Brightness, ramp (sp.devSibilance, 3.5, 10.0) * (fam == Family::Drums ? 0.5 : 1.0), 5000, 10000, sp.devSibilance,
+             fmt ("Exceso de brillo: 5–10 kHz %+.1f dB respecto a las bandas vecinas", sp.devSibilance));
+
     if ((fam == Family::Vocal || fam == Family::Mix || fam == Family::Orchestral || inst == Instrument::AcousticGuitar)
         && r.sampleRate >= 32000)
         add (FindingType::LackOfAir, ramp (-sp.devAir, 6.0, 14.0), 10000, 16000, sp.devAir,

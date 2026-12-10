@@ -21,6 +21,7 @@ struct Resonance
     double q = 4;            // estimado a partir del ancho a mitad de prominencia
     double persistence = 0;  // fracción de frames activos
     double harmonicFraction = 0;
+    double freeFramePresence = -1; // fracción de frames sin armónico cercano en los que sobresale (-1 = sin datos)
     double severity = 0;     // prominencia × persistencia
 };
 

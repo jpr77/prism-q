@@ -53,6 +53,17 @@
 - La interacción con ratón se probó con eventos sintéticos sobre el componente real y renderizando la
   interfaz sin pantalla; no se ha probado a mano en Windows ni en un DAW.
 
+## Inteligencia de las propuestas (Fase 5)
+- **Sigue sin haber evidencia auditiva.** Las mejoras se midieron con métricas objetivas (`docs/BENCH_PHASE5.md`);
+  la prueba a ciegas está preparada pero no realizada. Las diferencias medidas frente a la Fase 3 son pequeñas.
+- No se detectan los realces anchos de dureza (2–5 kHz) ni de brillo (5–10 kHz): los indicadores comparan con las
+  zonas vecinas y no con un perfil típico de cada instrumento, que no tenemos con datos fiables.
+- Una resonancia que coincide con un armónico de la nota en la mitad o más de las notas se toma por armónico.
+- La ponderación perceptiva (ERB, enmascaramiento) está implementada pero desactivada por falta de beneficio medido.
+- Las grabaciones reales del banco son las mismas 13 usadas para ajustar la Fase 2; con más material etiquetado y
+  con problemas conocidos (no disponible aquí) la evaluación sería más representativa.
+- La sibilancia sigue tratándose con una campana estática.
+
 ## Funciones de fases posteriores (no simuladas)
 - EQ dinámica, compensación de sonoridad medida en tiempo real, comunicación entre instancias, referencias y separación de fuentes.
 

@@ -174,3 +174,34 @@ Cifras de la ejecución real del 10-12-2026 (Linux).
 | Auto gain con espectro analizado (campana +6 dB y shelf −4 dB) | sonoridad −0,02 LU respecto a sin curva |
 | Band Pass 2 kHz Q 2 en el plugin | 0,00 dB en 2 kHz; −26 dB en 200 Hz |
 | Interfaz a 1000×680 (mínimo) y 1240×800 | revisada en capturas; sin solapes tras ajustar la cabecera |
+
+# Fase 5 — Propuestas: análisis y evaluación
+
+Cifras de la ejecución real del 10-12-2026 (Linux). Detalle del banco en `docs/BENCH_PHASE5.md`.
+
+## Pruebas automáticas nuevas
+| Prueba | Resultado |
+|---|---|
+| Ruido de fondo con pausas en silencio digital | −144 dBFS (no medido) y sin indicador de ruido |
+| Ruido de fondo con ruido rosa en las pausas | −80 dBFS medido |
+| "Nasal" con el mismo espectro: voz y piano sí; vientos, cuerdas y guitarra eléctrica no | correcto |
+| Explicaciones de B y C en la voz de prueba mencionan la resonancia de 1,3 kHz y los medios graves | correcto |
+| Intención "Cálida" con +5 dB de cuerpo ya presente en 220 Hz | +1,0 dB adaptada frente a +2,9 dB fija; explicación "(reducida: esa zona ya sobresale)" |
+| Confianza 0,2 frente a 1,0 | intenciones genéricas, máx. diferencia C−A 3,2 dB frente a 4,7 dB; la resonancia se sigue corrigiendo |
+| Suites completas | ctest 4/4 (análisis 24 pruebas, núcleo 18, SciPy, plugin 15) |
+| pluginval nivel 10 (Linux, sin pruebas de interfaz) | SUCCESS |
+
+## Banco (resumen)
+| Medida | Fase 3 | Fase 5 |
+|---|---|---|
+| Corrección útil en 6 problemas inyectados (dB) | 0,64 | 0,68 |
+| Corrección colateral (dB) | 0,98 | 1,03 |
+| Mezcla equilibrada: distancia mínima entre propuestas | 0,00 | 0,84 |
+| Grabaciones reales: distancia mínima media / peor (dB) | 1,58 / 0,76 | 1,54 / 0,72 |
+| Pico tras igualar sonoridad (media) | +1,18 dB | +1,18 dB |
+| Tiempo de generación | 56 ms | 58 ms |
+| Silencio | rechazado con mensaje | rechazado con mensaje |
+| Misma señal 30 dB más baja | — | propuestas idénticas (0,00 dB) |
+
+No detectado todavía (ambas versiones): dureza y brillo como realces anchos, y una resonancia que coincide con
+armónicos de la melodía en la mitad de las notas.

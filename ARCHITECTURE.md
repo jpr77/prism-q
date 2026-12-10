@@ -37,6 +37,7 @@
 | AnalysisEngine | `src/analysis/AnalysisEngine.*` | No | 2 | Orquestación y detección de problemas según el instrumento |
 | EQOptimizer | `src/analysis/EqOptimizer.*` | No | 3 | Ajuste de pocas bandas a una curva objetivo: coste multiobjetivo (error ponderado por energía, ganancia, nº de filtros, complejidad, daño tímbrico), Nelder–Mead sobre la respuesta exacta |
 | CandidateGenerator | `src/analysis/CandidateGenerator.*` | No | 3 | Tres propuestas independientes A/B/C (objetivo, límites y nombre por familia), puntuaciones, descripción y cambio de sonoridad estimado |
+| Banco de propuestas | `tools/bench/` (`prism_bench`) | No | 5 | Compara el generador actual con la copia congelada de la Fase 3 (`tools/bench/phase3`) y con variantes sin cada mejora; prepara el kit de escucha a ciegas |
 | CompareSlots | `src/plugin/CompareSlots.h` | No (solo atómicos) | 3 | Curvas A/B/C y compensación de sonoridad para el hilo de audio, sin bloqueos (doble banco) |
 | ProposalController | `src/plugin/ProposalController.*` | Sí | 3 | Genera propuestas en segundo plano, escucha comparativa, modo ciego, aplicar con deshacer |
 | ProposalPanel | `src/plugin/ui/ProposalPanel.*` | Sí | 3 | Tarjetas A/B/C, Original, A ciegas, Aplicar |

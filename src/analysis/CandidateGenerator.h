@@ -34,6 +34,11 @@ struct SuggestInput
     // corrige en la zona donde actúan (no las contrarresta) y las propuestas usan solo las bandas libres.
     std::vector<BandParams> lockedBands;
     int maxBands = kMaxBands; // bandas libres disponibles para las propuestas
+    // Fase 5 (activos por defecto; se pueden desactivar para medir su efecto en el banco de pruebas)
+    // Ponderación ERB + enmascaramiento: evaluada en el banco de pruebas sin beneficio medible frente a la
+    // ponderación por nivel, así que está desactivada por defecto (D41). Se conserva para nuevas evaluaciones.
+    bool perceptualWeighting = false;
+    bool responsiveIntentions = true;  // las intenciones se adaptan a lo que ya tiene la grabación
 };
 
 struct CandidateScores // 0..1, mayor es mejor
@@ -50,6 +55,7 @@ struct Candidate
     std::string name;        // adaptado al instrumento
     std::string tagline;     // intención en una frase
     std::string description; // qué hace la curva (generado a partir de las bandas)
+    std::vector<std::string> reasons; // por qué (Fase 5): hallazgos que corrige, intención aplicada y lo que conserva
     BandArray bands {};
     int numBands = 0;
     CandidateScores scores;
@@ -65,6 +71,7 @@ struct CandidateSet
     std::array<Candidate, 3> candidates;
     double minDistanceDb = 0;  // menor distancia RMS ponderada entre dos propuestas
     double processingSec = 0;
+    bool conservative = false; // confianza baja en la clasificación: intenciones genéricas y atenuadas
 };
 
 CandidateSet generateCandidates (const SuggestInput& input);

@@ -17,7 +17,8 @@ namespace prism::analysis
 enum class FindingType
 {
     Resonance, Sibilance, BassBuildup, LowMidExcess, Harshness, LackOfClarity, LackOfAir,
-    Noise, Clipping, OverCompressed, PhaseIssue, NarrowStereo
+    Noise, Clipping, OverCompressed, PhaseIssue, NarrowStereo,
+    Nasal, Brightness // Fase 5 (al final: los proyectos guardan el índice)
 };
 
 struct Finding

@@ -133,10 +133,12 @@ void ProposalPanel::paint (juce::Graphics& g)
 
     g.setColour (theme::textFaint);
     g.setFont (theme::font (10.5f));
-    juce::String foot = theme::ui ("Curvas calculadas por optimización numérica (error ponderado por la energía de la señal, penalizaciones por "
-                                   "ganancia, número de filtros y complejidad). Las intenciones por instrumento son reglas escritas, no un modelo entrenado.");
+    juce::String foot = theme::ui ("Curvas calculadas por optimización numérica a partir del análisis. Las intenciones por instrumento son reglas "
+                                   "escritas que se adaptan a la grabación, no un modelo entrenado.");
     if (set->minDistanceDb < 0.5)
         foot = theme::ui ("Dos propuestas son casi iguales: la señal necesita poca corrección. ") + foot;
+    if (set->conservative)
+        foot = theme::ui ("Confianza baja en el instrumento: propuestas prudentes y genéricas (corrígelo en ANÁLISIS si lo sabes). ") + foot;
     g.drawFittedText (foot, footer, juce::Justification::centredLeft, 1, 0.9f);
 }
 
@@ -210,13 +212,16 @@ void ProposalPanel::paintCard (juce::Graphics& g, juce::Rectangle<int> r, int sl
     g.setFont (theme::font (12.0f));
     g.drawFittedText (U (cand.tagline), in.removeFromTop (16), juce::Justification::topLeft, 1, 0.9f);
     in.removeFromTop (2);
+    // Por qué: explicaciones derivadas del análisis y de lo que la curva hace (Fase 5); si no hay, las bandas
+    juce::String why;
+    for (size_t i = 0; i < cand.reasons.size() && i < 3; ++i) why << (i ? "  ·  " : "") << U (cand.reasons[i]);
     g.setColour (theme::text.withAlpha (0.9f));
     g.setFont (theme::font (12.0f));
-    g.drawFittedText (U (cand.description), in.removeFromTop (32), juce::Justification::topLeft, 2, 0.9f);
+    g.drawFittedText (why.isEmpty() ? U (cand.description) : why, in.removeFromTop (32), juce::Justification::topLeft, 2, 0.85f);
     in.removeFromTop (4);
 
     // Miniatura de la curva (se omite si la tarjeta es estrecha: las puntuaciones tienen prioridad)
-    const bool showThumb = r.getWidth() >= 380;
+    const bool showThumb = r.getWidth() >= 270;
     auto thumb = showThumb ? in.removeFromRight (juce::jmin (150, in.getWidth() / 2)).toFloat() : juce::Rectangle<float>();
     if (showThumb) in.removeFromRight (8);
     if (showThumb)

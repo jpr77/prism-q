@@ -209,3 +209,42 @@ Cambiar un bloqueo recalcula las propuestas sin volver a analizar.
 cambio de sonoridad de la curva sobre el espectro real de la pista (como la comparación A/B/C); si no, sobre
 ruido rosa (Fase 1). En el motor se suaviza con τ = 150 ms para que editar no produzca saltos de volumen.
 Sigue siendo opcional (botón AUTO GAIN).
+
+## Fase 5 — Inteligencia musical y psicoacústica de las propuestas
+(Auditoría completa, evaluación y referencias en `docs/PHASE5_AUDIT.md`; cifras en `docs/BENCH_PHASE5.md`.)
+
+**D39 — Banco de pruebas reproducible con el algoritmo anterior congelado.** `tools/bench/phase3` es una copia
+literal del generador de la Fase 3 (commit 9314a17) en su propio espacio de nombres; `prism_bench` lo compara
+con el actual y con variantes del actual sin cada mejora (ablación), con las mismas entradas de análisis.
+Así cada cambio se adopta o se descarta según medidas, no por intuición.
+
+**D40 — Ruido de fondo solo en pausas reales.** Mediana de los frames por debajo de la compuerta y no en
+silencio digital, con al menos 0,5 s de pausa; si no hay, no se informa de ruido.
+
+**D41 — Ponderación perceptiva implementada pero desactivada.** ERB-rate (Glasberg y Moore 1990), excitación
+con dispersión 25/10 dB por ERB y sonoridad específica. Con las métricas del banco no mejora la ponderación por
+nivel y empeora la diferenciación en grabaciones reales; según el criterio "no añadir complejidad sin
+beneficio demostrable", queda desactivada y medida en el banco.
+
+**D42 — Intenciones adaptativas que solo atenúan.** Cada intención se multiplica por
+clamp(1 − signo·d/4, 0, 1), con d = exceso medio de su zona sobre la forma amplia del propio espectro. No se
+amplifica (la variante que amplificaba ×1,5 aumentaba la intervención en señales limpias) y la separación de
+papeles no reamplifica lo que el audio atenuó.
+
+**D43 — Confianza baja → estrategia conservadora.** < 0,3: intenciones genéricas; < 0,6: intenciones
+atenuadas en proporción (mínimo 35 %). Las correcciones de problemas medidos se mantienen. Aviso en la interfaz.
+
+**D44 — Hallazgos nuevos: nasal y exceso de brillo**, restringidos a las familias donde son un problema y no el
+timbre del instrumento (verificado con las grabaciones reales: la primera versión los marcaba en trompeta y
+cuerdas).
+
+**D45 — Explicaciones derivadas de la curva final.** Una frase solo aparece si la curva de esa propuesta
+realmente actúa en la zona (≥ 0,7 dB para hallazgos y ≥ 0,4 dB para intenciones), con los valores medidos.
+Nada de texto fijo por instrumento.
+
+**D46 — Detector de resonancias sin cambios de criterio.** Las dos variantes evaluadas para detectar
+resonancias que coinciden con armónicos de la melodía añadían falsos positivos; se mantiene el criterio de la
+Fase 2 (limitación documentada).
+
+**D47 — Kit de escucha a ciegas a −23 LUFS.** Original y A/B/C barajados, FLAC de 24 bits sin dither, clave
+aparte. Mismo criterio de igualación que la literatura consultada para evitar el sesgo del volumen.

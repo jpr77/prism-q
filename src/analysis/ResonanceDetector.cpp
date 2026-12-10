@@ -129,25 +129,34 @@ ResonanceReport detectResonances (const std::vector<float>& x, double fs, const 
         const double bw = cellFreq (hi + 0.5) - cellFreq (lo - 0.5);
         r.q = std::clamp (r.freqHz / std::max (bw, 1e-3), 1.0, 30.0);
 
-        // Persistencia: frames donde la celda sobresale ≥ 3 dB de su propio entorno
-        int present = 0, voicedFrames = 0, harmonicFrames = 0;
+        // Persistencia (frames donde la celda sobresale ≥ 3 dB de su entorno) y relación con los armónicos de la nota que suena (YIN)
+        int present = 0, voicedFrames = 0, harmonicFrames = 0, freeFrames = 0, presentFree = 0;
         const double tol = std::max (0.025 * r.freqHz, 0.5 * bw);
         for (int f = 0; f < F; ++f)
         {
             const auto& fr = frames[(size_t) f];
             double m = -400;
             for (int d = -1; d <= 1; ++d) m = std::max (m, (double) fr[(size_t) (c + d)]);
-            if (m - medianAround (fr, c) >= 3.0) ++present;
+            const bool stands = m - medianAround (fr, c) >= 3.0;
+            if (stands) ++present;
             const double f0 = f0At (pitch, frameTime[(size_t) f]);
             if (f0 > 0)
             {
                 ++voicedFrames;
                 const double k = std::round (r.freqHz / f0);
-                if (k >= 1 && k <= 40 && std::abs (r.freqHz - k * f0) <= tol) ++harmonicFrames;
+                const double dist = std::abs (r.freqHz - k * f0);
+                if (k >= 1 && k <= 40 && dist <= tol) ++harmonicFrames;
+                // Diagnóstico (Fase 5): frames en los que ningún armónico cae cerca de la celda
+                if (k >= 1 && dist > 1.5 * tol)
+                {
+                    ++freeFrames;
+                    if (stands) ++presentFree;
+                }
             }
         }
         r.persistence = (double) present / F;
         r.harmonicFraction = voicedFrames > F / 4 ? (double) harmonicFrames / voicedFrames : 0.0;
+        r.freeFramePresence = freeFrames >= 8 ? (double) presentFree / freeFrames : -1.0;
         r.severity = r.prominenceDb * r.persistence;
         if (r.persistence >= 0.4)
             cands.push_back (r);
@@ -171,6 +180,10 @@ ResonanceReport detectResonances (const std::vector<float>& x, double fs, const 
     for (size_t i = 0; i < cands.size(); ++i)
     {
         // Un pico aislado no armónico es resonancia; una serie de ≥ 2 relaciones armónicas es timbre.
+        // Fase 5: se evaluó aceptar como resonancia un pico que sobresale también en frames sin armónicos cercanos
+        // (freeFramePresence) y afinar la tolerancia de coincidencia. Ambas variantes detectaban una resonancia que
+        // coincide con armónicos en la mitad de las notas, pero añadían falsos positivos en melodías ricas en
+        // armónicos, así que se mantiene el criterio de la Fase 2 y freeFramePresence queda como diagnóstico.
         const bool harmonic = cands[i].harmonicFraction >= 0.5 || familySize[i] >= 2;
         (harmonic ? rep.harmonicPeaks : rep.resonances).push_back (cands[i]);
     }

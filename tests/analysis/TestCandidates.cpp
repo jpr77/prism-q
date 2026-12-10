@@ -52,6 +52,14 @@ SuggestInput vocalInput()
     return in;
 }
 
+double curveAt (const CandidateSet& s, size_t k, double fq)
+{
+    size_t best = 0;
+    for (size_t i = 0; i < s.freqs.size(); ++i)
+        if (std::abs (std::log (s.freqs[i] / fq)) < std::abs (std::log (s.freqs[best] / fq))) best = i;
+    return s.candidates[k].curveDb[best];
+}
+
 double maxAbove (const std::vector<double>& f, const std::vector<double>& c, double lo, double hi)
 {
     double m = -1e9;
@@ -245,4 +253,66 @@ TEST (Candidates_RespectLockedBands)
     in.maxBands = 0;
     const auto none = generateCandidates (in);
     for (const auto& c : none.candidates) CHECK (c.numBands == 0);
+}
+
+TEST (Phase5_ExplanationsAreDerived)
+{
+    const auto set = generateCandidates (vocalInput());
+    // B y C recortan la resonancia de 1,3 kHz y los medios graves: sus explicaciones deben decirlo
+    for (size_t k = 1; k < 3; ++k)
+    {
+        std::string all;
+        for (const auto& r : set.candidates[k].reasons) all += r + " | ";
+        std::printf ("    · %s %s: %s\n", set.candidates[k].key.c_str(), set.candidates[k].name.c_str(), all.c_str());
+        CHECK (all.find ("resonancia persistente en 1,3 kHz") != std::string::npos);
+        CHECK (all.find ("medios graves") != std::string::npos);
+    }
+    // Una mezcla limpia: la propuesta transparente explica que no interviene
+    SuggestInput clean;
+    clean.instrument = Instrument::FullMix;
+    for (double f : logGrid()) { clean.freqs.push_back (f); clean.levelDb.push_back (-18.0 - 3.0 * std::log2 (f / 1000.0)); }
+    const auto cs = generateCandidates (clean);
+    CHECK (! cs.candidates[0].reasons.empty() && cs.candidates[0].reasons[0].find ("No interviene") == 0);
+}
+
+TEST (Phase5_IntentionsAdaptToTheRecording)
+{
+    // La voz ya tiene +5 dB de cuerpo en 220 Hz: la intención "Cálida" (+1,5 dB en 220 Hz) no debe añadir más
+    auto in = vocalInput();
+    in.findings.clear();
+    for (size_t i = 0; i < in.freqs.size(); ++i)
+        in.levelDb[i] += 5.0 * std::exp (-std::pow (std::log2 (in.freqs[i] / 220.0) / 0.4, 2.0)) - 6.0 * std::exp (-std::pow (std::log2 (in.freqs[i] / 450.0) / 0.5, 2.0));
+    const auto adaptive = generateCandidates (in);
+    in.responsiveIntentions = false;
+    const auto fixed = generateCandidates (in);
+    const double a = curveAt (adaptive, 1, 220.0), f = curveAt (fixed, 1, 220.0);
+    prismtest::metric ("B Cálida en 220 Hz con la intención fija", f, "dB");
+    prismtest::metric ("B Cálida en 220 Hz adaptada (la zona ya sobresale)", a, "dB");
+    CHECK_LT (a, f - 0.5);
+    std::string all;
+    for (const auto& r : adaptive.candidates[1].reasons) all += r + " | ";
+    std::printf ("    · Explicación de B: %s\n", all.c_str());
+    CHECK (all.find ("No realza") != std::string::npos || all.find ("reducida") != std::string::npos);
+}
+
+TEST (Phase5_LowConfidenceIsConservative)
+{
+    auto in = vocalInput();
+    in.confidence = 1.0;
+    const auto sure = generateCandidates (in);
+    in.confidence = 0.2;
+    const auto unsure = generateCandidates (in);
+    CHECK (! sure.conservative && unsure.conservative);
+    CHECK (unsure.candidates[2].name == "Carácter"); // intenciones genéricas, no las de "voz"
+    double ms = 0, mu = 0;
+    for (size_t i = 0; i < sure.freqs.size(); ++i)
+    {
+        ms = std::max (ms, std::abs (sure.candidates[2].curveDb[i] - sure.candidates[0].curveDb[i]));
+        mu = std::max (mu, std::abs (unsure.candidates[2].curveDb[i] - unsure.candidates[0].curveDb[i]));
+    }
+    prismtest::metric ("Máx. diferencia C − A con confianza 1,0", ms, "dB");
+    prismtest::metric ("Máx. diferencia C − A con confianza 0,2", mu, "dB");
+    CHECK_LT (mu, ms);
+    // Las correcciones de problemas medidos (resonancia) se mantienen: no dependen del instrumento
+    CHECK_LT (curveAt (unsure, 1, 1300.0), -1.0);
 }

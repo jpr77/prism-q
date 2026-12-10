@@ -105,11 +105,11 @@ SpectralProfile analyzeSpectrum (const std::vector<float>& left, const std::vect
 
     // ---------- Dinámica y ruido
     {
-        std::vector<double> active, nonSilent;
+        std::vector<double> active, pauseNoise;
         for (double v : rms50)
         {
             if (v > gate) active.push_back (v);
-            if (v > -140.0) nonSilent.push_back (v);
+            else if (v > -140.0) pauseNoise.push_back (v); // pausa con señal: ruido de fondo medible
         }
         r.activeSeconds = 0.05 * (double) active.size();
         size_t firstA = rms50.size(), lastA = 0;
@@ -131,7 +131,10 @@ SpectralProfile analyzeSpectrum (const std::vector<float>& left, const std::vect
         r.rmsDbfs = n > 0 ? db (sumSq / (double) n) : -144.0;
         r.crestDb = r.peakDbfs - r.rmsDbfs;
         r.dynamicRangeDb = active.size() > 2 ? percentile (active, 0.95) - percentile (active, 0.10) : 0.0;
-        r.noiseFloorDbfs = nonSilent.empty() ? -144.0 : percentile (nonSilent, 0.10) - 3.0103; // de vuelta a RMS dBFS
+        // Fase 5: el ruido se mide solo en las pausas reales (≥ 0,5 s por debajo de la compuerta y no en silencio
+        // digital). Antes se tomaba el percentil 10 de todos los frames no silenciosos: con pausas en silencio
+        // digital (pistas editadas o con puerta) ese percentil caía en la propia señal y daba un "ruido" falso.
+        r.noiseFloorDbfs = pauseNoise.size() >= 10 ? percentile (pauseNoise, 0.5) - 3.0103 : -144.0; // de vuelta a RMS dBFS
     }
 
     // ---------- Espectro de largo plazo multirresolución
