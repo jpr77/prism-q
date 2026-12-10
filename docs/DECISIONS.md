@@ -283,3 +283,9 @@ ejecutan sin red (`unshare -n`) como prueba del funcionamiento offline.
 reservaba con `operator new(nothrow)` (no sustituido) y liberaba con nuestro `operator delete` (`free`). Esa mezcla
 de asignadores era un fallo del arnés de pruebas, no del plugin, pero dejaba esas asignaciones fuera del contador
 de las pruebas de "cero asignaciones". Ahora las variantes nothrow también se cuentan.
+
+**D56 — `-ffp-contract=off` en GCC y Clang.** La primera compilación en macOS arm64 falló en `Identity_BitExact`.
+La causa se reprodujo en Linux compilando con `-mfma -ffp-contract=fast`. Con FMA, `NormalisableRange::snapToLegalValue`
+calcula `-24 + 0.01f·2400` sin redondear el producto intermedio, así que el valor por defecto de "Salida" quedaba
+en −5,4·10⁻⁷ dB en lugar de 0 dB. Eso rompía la identidad bit a bit (inaudible, pero viola una regla del
+proyecto). Al desactivar la contracción, arm64 y x86_64 calculan igual. Los algoritmos DSP no cambian.

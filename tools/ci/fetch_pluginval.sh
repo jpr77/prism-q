@@ -17,6 +17,7 @@ print((a[0].get('digest') or '').replace('sha256:','') if a else '')")
 # Hashes fijados (v1.0.4 es anterior a los digests de GitHub): registrados en la primera descarga en CI.
 case "${PLUGINVAL_TAG}/${os}" in
   v1.0.4/Windows) pinned=c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab ;;
+  v1.0.4/Linux)   pinned=c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352 ;;
   *) pinned="" ;;
 esac
 echo "pluginval ${PLUGINVAL_TAG} ${asset}: sha256 ${got}"

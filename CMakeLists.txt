@@ -17,6 +17,10 @@ if(MSVC)
     add_link_options(/PDBALTPATH:%_PDB%)
 else()
     add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=prism-q -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+    # Sin contracción a FMA: Apple Silicon (y cualquier compilación con FMA) fusionaba a*b+c y cambiaba el
+    # redondeo. Con eso, el valor por defecto de 0 dB de los parámetros (NormalisableRange con intervalo 0,01)
+    # quedaba en -5e-7 dB y se rompía la identidad bit a bit. Con esta opción, arm64 y x86_64 calculan igual.
+    add_compile_options(-ffp-contract=off)
 endif()
 
 # Commit exacto de la compilación (lo fija la CI); queda incrustado en el plugin para verificar los artefactos.
