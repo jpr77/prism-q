@@ -14,12 +14,23 @@ want=$("$PY" -c "
 import json
 a=[x for x in json.load(open('pluginval_release.json'))['assets'] if x['name']=='$asset']
 print((a[0].get('digest') or '').replace('sha256:','') if a else '')")
+# Hashes fijados (v1.0.4 es anterior a los digests de GitHub): registrados en la primera descarga en CI.
+case "${PLUGINVAL_TAG}/${os}" in
+  v1.0.4/Windows) pinned=c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab ;;
+  *) pinned="" ;;
+esac
 echo "pluginval ${PLUGINVAL_TAG} ${asset}: sha256 ${got}"
+if [ -n "$pinned" ] && [ "$pinned" != "$got" ]; then
+  echo "::error::El SHA-256 de ${asset} no coincide con el fijado en este script (${pinned})"
+  exit 1
+fi
 if [ -n "$want" ] && [ "$want" != "$got" ]; then
   echo "::error::El SHA-256 de ${asset} no coincide con el publicado por GitHub (${want})"
   exit 1
 fi
-[ -z "$want" ] && echo "::warning::GitHub no publica digest para ${asset}; se registra el hash calculado"
+if [ -z "$want" ] && [ -z "$pinned" ]; then
+  echo "::warning::Sin digest de GitHub ni hash fijado para ${asset}: se registra el calculado para fijarlo"
+fi
 rm -rf pv && mkdir pv
 if [ "$os" = "macOS" ]; then
   ditto -x -k pluginval.zip pv   # conserva permisos y enlaces del bundle .app

@@ -45,6 +45,9 @@ def strings_of(data, minimum=6):
     return re.finditer(rb"[\x20-\x7e]{%d,}" % minimum, data)
 
 
+PE_FUNCS = {}
+
+
 def pe_imports(data):
     """DLL importadas por un PE (lectura mínima de la tabla de importaciones)."""
     try:
@@ -77,7 +80,22 @@ def pe_imports(data):
             if name_rva == 0:
                 break
             o = off(name_rva)
-            names.append(data[o:data.index(b"\0", o)].decode("latin1"))
+            dll = data[o:data.index(b"\0", o)].decode("latin1")
+            names.append(dll)
+            # Funciones importadas (Import Lookup Table): se guardan para poder detallar las de red.
+            funcs, ilt = [], off(struct.unpack_from("<I", data, p)[0] or struct.unpack_from("<I", data, p + 16)[0])
+            wide = magic == 0x20B
+            while ilt is not None:
+                e = struct.unpack_from("<Q" if wide else "<I", data, ilt)[0]
+                if e == 0:
+                    break
+                if e >> (63 if wide else 31):
+                    funcs.append(f"#{e & 0xFFFF}")
+                else:
+                    h = off(e & 0x7FFFFFFF)
+                    funcs.append(data[h + 2:data.index(b"\0", h + 2)].decode("latin1"))
+                ilt += 8 if wide else 4
+            PE_FUNCS[dll.lower()] = funcs
             p += 20
         return names
     except Exception:
@@ -132,11 +150,21 @@ def main():
                     found.add(m.start())
                 if found:
                     problems.append(f"{cat}: {len(found)} coincidencias en {rel} (revisar con 'strings')")
+            PE_FUNCS.clear()
             deps = deps_of(path, data)
             if deps is not None:
                 net = [d for d in deps if any(n.lower() in d.lower() for n in NETWORK_IMPORTS)]
                 lines.append(f"- `{rel}` ({len(data)} bytes): depende de {', '.join(deps) if deps else '—'}"
                              + (f" — **importa funciones de red:** {', '.join(net)}" if net else ""))
+                launch = sorted({fn for fl in PE_FUNCS.values() for fn in fl
+                                 if fn in ("CreateProcessA", "CreateProcessW", "ShellExecuteA", "ShellExecuteW",
+                                           "ShellExecuteExA", "ShellExecuteExW", "WinExec")}) if data[:2] == b"MZ" else []
+                if launch:
+                    lines.append(f"  - funciones capaces de lanzar procesos (importadas por el framework): {', '.join(launch)}")
+                for d in net:
+                    fn = PE_FUNCS.get(d.lower())
+                    if fn:
+                        lines.append(f"  - {d}: {', '.join(sorted(fn))}")
             runner_paths = sum(1 for _ in re.finditer(rb"/home/runner|/Users/runner|[A-Z]:\\\\a\\\\", data))
             if runner_paths and deps is not None:
                 lines.append(f"  - rutas del runner de CI incrustadas: {runner_paths} (no identifican a nadie)")
