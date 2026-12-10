@@ -26,7 +26,8 @@ private:
 
     ProposalController& proposals;
     AnalysisController& analysis;
-    juce::TextButton originalButton { "ORIGINAL" }, blindButton { "A CIEGAS" }, applyButton { "APLICAR" };
+    juce::TextButton originalButton { "ORIGINAL" }, blindButton { "A CIEGAS" }, applyButton { "APLICAR" },
+        yoursButton { juce::String::fromUTF8 ("TU VERSIÓN") }, restoreButton { "RESTAURAR" };
     juce::Label status;
     std::array<juce::Rectangle<int>, 3> cards;
     juce::Rectangle<int> footer;

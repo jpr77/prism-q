@@ -57,6 +57,9 @@ public:
     prism::AnalysisRecorder& getRecorder() noexcept { return recorder; }
     prism::ProposalController& getProposals() noexcept { return proposals; }
     prism::CompareSlots& getCompare() noexcept { return compare; }
+    /** Escucha aislada (Band Solo): banda 0..23, o -1 para desactivar. Cualquier hilo. */
+    void setAuditionBand (int band) noexcept { auditionBand.store (band, std::memory_order_relaxed); }
+    int getAuditionBand() const noexcept { return auditionBand.load (std::memory_order_relaxed); }
 
 private:
     void parameterChanged (const juce::String& id, float newValue) override;
@@ -74,6 +77,7 @@ private:
     prism::AnalysisController analysis { recorder };
     prism::ProposalController proposals { compare, state, [this] { worker.requestUpdate(); } };
     prism::EngineControls controls;
+    std::atomic<int> auditionBand { -1 };
 
     // Camino de bypass del host: retardo igual a la latencia reportada
     juce::AudioBuffer<float> bypassDelay;

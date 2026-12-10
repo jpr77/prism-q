@@ -18,6 +18,7 @@ enum class FilterType : int
     LowCut,
     HighCut,
     Notch,
+    BandPass, // ganancia unidad en fc, 12 dB/oct a cada lado (añadido en la Fase 4; al final para no cambiar índices guardados)
     Count
 };
 
@@ -69,6 +70,20 @@ using BandArray = std::array<BandParams, kMaxBands>;
 constexpr bool typeHasGain (FilterType t) noexcept
 {
     return t == FilterType::Bell || t == FilterType::LowShelf || t == FilterType::HighShelf;
+}
+
+/**
+ * Ganancia efectiva de una banda con la intensidad global (scale = 1 → 100 %).
+ * Hasta el 100 % es proporcional (0 % = original, 50 % = corrección sutil). Por encima, cada dB extra
+ * crece menos cuanto mayor es la ganancia: una campana de 2 dB llega a 2,75 dB al 150 %, una de 9 dB
+ * solo a 10,8 dB. Así subir la intensidad acentúa el carácter sin exagerar los extremos.
+ */
+inline double effectiveGainDb (double gainDb, double scale) noexcept
+{
+    if (scale <= 1.0)
+        return gainDb * scale;
+    const double a = gainDb < 0 ? -gainDb : gainDb;
+    return gainDb * (1.0 + (scale - 1.0) / (1.0 + a / 6.0));
 }
 
 } // namespace prism

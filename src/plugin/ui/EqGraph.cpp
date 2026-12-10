@@ -33,7 +33,35 @@ namespace
 EqGraph::EqGraph (PrismQAudioProcessor& p) : processor (p), state (p.getState())
 {
     setOpaque (true);
+    setWantsKeyboardFocus (true);
     startTimerHz (60);
+}
+
+void EqGraph::beginTransaction (const juce::String& name)
+{
+    processor.getUndoManager().beginNewTransaction (name);
+}
+
+std::vector<int> EqGraph::selectionList() const
+{
+    std::vector<int> out;
+    for (int b = 0; b < kMaxBands; ++b)
+        if (multi[(size_t) b] && bands[(size_t) b].enabled) out.push_back (b);
+    if (out.empty() && selected >= 0 && bands[(size_t) selected].enabled) out.push_back (selected);
+    return out;
+}
+
+void EqGraph::deleteBands (const std::vector<int>& list)
+{
+    std::vector<int> deletable;
+    for (int b : list)
+        if (! processor.getProposals().isLocked (b)) deletable.push_back (b); // lo bloqueado se protege
+    if (deletable.empty()) return;
+    beginTransaction (deletable.size() == 1 ? "Eliminar banda " + juce::String (deletable[0] + 1)
+                                            : "Eliminar " + juce::String ((int) deletable.size()) + " bandas");
+    for (int b : deletable) setParam (b, "on", 0.0f);
+    multi.reset();
+    setSelectedBand (-1);
 }
 
 EqGraph::~EqGraph() { stopTimer(); }
@@ -80,6 +108,8 @@ void EqGraph::endGesture (int band)
 
 void EqGraph::setSelectedBand (int b)
 {
+    if (b < 0) multi.reset();
+    else if (! multi[(size_t) b]) { multi.reset(); multi.set ((size_t) b); }
     if (selected == b)
         return;
     selected = b;
@@ -128,6 +158,7 @@ void EqGraph::refreshModel()
     {
         auto& p = now[(size_t) b];
         p.enabled = getParam (b, "on") > 0.5f;
+        active[(size_t) b] = getParam (b, "active") > 0.5f;
         p.type = (FilterType) (int) getParam (b, "type");
         p.freqHz = getParam (b, "freq");
         p.gainDb = getParam (b, "gain");
@@ -136,12 +167,17 @@ void EqGraph::refreshModel()
         p.placement = (Placement) (int) getParam (b, "place");
     }
     const double intensity = state.getRawParameterValue (params::kIntensity)->load() / 100.0;
-    if (sameBands (now, bands) && intensity == lastIntensity && ! curvesDirty)
+    std::array<bool, kMaxBands> nowActive {};
+    for (int b = 0; b < kMaxBands; ++b) nowActive[(size_t) b] = getParam (b, "active") > 0.5f;
+    if (sameBands (now, bands) && nowActive == lastActive && intensity == lastIntensity && ! curvesDirty)
         return;
+    lastActive = nowActive;
     bands = now;
     lastIntensity = intensity;
     curvesDirty = true;
-    model.set (bands, intensity, juce::jmax (44100.0, processor.getAnalyzer().getSampleRate()));
+    BandArray audible = bands; // la curva muestra lo que suena: sin las bandas desactivadas
+    for (int b = 0; b < kMaxBands; ++b) audible[(size_t) b].enabled = bands[(size_t) b].enabled && active[(size_t) b];
+    model.set (audible, intensity, juce::jmax (44100.0, processor.getAnalyzer().getSampleRate()));
 }
 
 void EqGraph::timerCallback()
@@ -173,6 +209,7 @@ void EqGraph::paint (juce::Graphics& g)
     drawGrid (g);
     drawSpectrum (g);
     drawAnalysisOverlay (g);
+    drawReference (g);
     // Mientras suena una propuesta, la curva de las bandas no es la que se oye: se atenúa.
     const bool comparingCandidate = processor.getCompare().selection() >= 1;
     if (comparingCandidate) g.beginTransparencyLayer (0.3f);
@@ -180,6 +217,44 @@ void EqGraph::paint (juce::Graphics& g)
     drawNodes (g);
     if (comparingCandidate) g.endTransparencyLayer();
     drawProposals (g);
+}
+
+void EqGraph::drawReference (juce::Graphics& g)
+{
+    // Curva de la propuesta aplicada (tal como se generó), solo si se ha modificado: así se ve qué se cambió
+    auto& props = processor.getProposals();
+    if (! showReference || processor.getCompare().selection() >= 1 || ! props.isModified())
+        return;
+    const auto ref = props.getAppliedOriginal();
+    if (! ref) return;
+    const double intensity = state.getRawParameterValue (params::kIntensity)->load() / 100.0;
+    const juce::String key = bandsToString (*ref) + "|" + juce::String (intensity) + "|" + plot.toString() + juce::String (dbRange);
+    if (key != referenceKey)
+    {
+        referenceKey = key;
+        std::vector<BandParams> list;
+        for (const auto& b : *ref) if (b.enabled) list.push_back (b);
+        std::vector<double> fr;
+        for (float x = 0.0f; x <= plot.getWidth(); x += 2.0f) fr.push_back (freqForX (plot.getX() + x));
+        const auto db = analysis::responseDb (list, fr, juce::jmax (44100.0, processor.getAnalyzer().getSampleRate()), intensity);
+        referencePath.clear();
+        for (size_t i = 0; i < fr.size(); ++i)
+        {
+            const float y = yForDb (juce::jlimit (-dbRange * 1.5f, dbRange * 1.5f, (float) db[i]));
+            i == 0 ? referencePath.startNewSubPath (plot.getX(), y) : referencePath.lineTo (plot.getX() + 2.0f * (float) i, y);
+        }
+    }
+    g.saveState();
+    g.reduceClipRegion (plot.toNearestInt());
+    juce::Path dashed;
+    const float dashes[] { 6.0f, 5.0f };
+    juce::PathStrokeType (1.4f).createDashedStroke (dashed, referencePath, dashes, 2);
+    g.setColour (theme::text.withAlpha (0.45f));
+    g.fillPath (dashed);
+    g.setFont (theme::font (11.0f));
+    g.drawText (juce::String::fromUTF8 ("Propuesta ") + props.getAppliedKey() + " original",
+                plot.reduced (8.0f).removeFromBottom (16.0f), juce::Justification::bottomRight);
+    g.restoreState();
 }
 
 void EqGraph::drawProposals (juce::Graphics& g)
@@ -434,20 +509,41 @@ void EqGraph::drawNodes (juce::Graphics& g)
         if (! bands[(size_t) b].enabled)
             continue;
         const auto pos = nodePosition (b);
-        const auto c = theme::bandColour (b);
+        const bool on = active[(size_t) b];
+        const auto c = on ? theme::bandColour (b) : theme::textFaint;
         const float r = kNodeRadius + (b == hovered || b == dragging ? 1.5f : 0.0f);
-        if (b == selected)
+        const auto disc = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (pos);
+        if (b == selected || multi[(size_t) b])
         {
-            g.setColour (c.withAlpha (0.25f));
+            g.setColour (c.withAlpha (b == selected ? 0.25f : 0.15f));
             g.fillEllipse (juce::Rectangle<float> (r * 3.2f, r * 3.2f).withCentre (pos));
         }
-        g.setColour (c);
-        g.fillEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (pos));
-        g.setColour (b == selected ? juce::Colours::white : theme::background);
-        g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (pos), 1.5f);
-        g.setColour (theme::background);
+        if (on)
+        {
+            g.setColour (c);
+            g.fillEllipse (disc);
+        }
+        g.setColour (b == selected || multi[(size_t) b] ? juce::Colours::white : (on ? theme::background : c));
+        g.drawEllipse (disc, 1.5f);
+        g.setColour (on ? theme::background : c);
         g.setFont (theme::font (10.0f, true));
-        g.drawText (juce::String (b + 1), juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (pos), juce::Justification::centred);
+        g.drawText (juce::String (b + 1), disc, juce::Justification::centred);
+        if (processor.getProposals().isLocked (b))
+        {
+            // Candado: un arco sobre un rectángulo pequeño
+            auto lock = juce::Rectangle<float> (7.0f, 5.0f).withCentre ({ pos.x + r + 2.0f, pos.y - r - 1.0f });
+            g.setColour (theme::text);
+            g.fillRoundedRectangle (lock, 1.0f);
+            juce::Path arc;
+            arc.addCentredArc (lock.getCentreX(), lock.getY(), 2.4f, 2.4f, 0.0f, -juce::MathConstants<float>::halfPi,
+                               juce::MathConstants<float>::halfPi, true);
+            g.strokePath (arc, juce::PathStrokeType (1.2f));
+        }
+        if (processor.getAuditionBand() == b)
+        {
+            g.setColour (theme::warning);
+            g.drawEllipse (disc.expanded (5.0f), 1.5f);
+        }
     }
 
     const int info = dragging >= 0 ? dragging : hovered;
@@ -458,8 +554,9 @@ void EqGraph::drawNodes (juce::Graphics& g)
         if (typeHasGain (p.type))
             txt << "   " << (p.gainDb >= 0 ? "+" : "") << juce::String (p.gainDb, 1) << " dB";
         txt << "   Q " << juce::String (p.q, 2);
+        if (! active[(size_t) info]) txt << "   (desactivada)";
         const auto pos = nodePosition (info);
-        auto box = juce::Rectangle<float> (150.0f, 22.0f).withCentre ({ pos.x, pos.y - 26.0f });
+        auto box = juce::Rectangle<float> (active[(size_t) info] ? 160.0f : 240.0f, 22.0f).withCentre ({ pos.x, pos.y - 26.0f });
         box = box.constrainedWithin (plot);
         g.setColour (theme::panelRaised.withAlpha (0.92f));
         g.fillRoundedRectangle (box, 5.0f);
@@ -489,12 +586,13 @@ void EqGraph::mouseExit (const juce::MouseEvent&)
 void EqGraph::mouseDown (const juce::MouseEvent& e)
 {
     if (! editable) return;
+    grabKeyboardFocus();
     const int hit = hitTestNode (e.position);
     if (e.mods.isPopupMenu())
     {
         if (hit >= 0)
         {
-            setSelectedBand (hit);
+            if (! multi[(size_t) hit]) setSelectedBand (hit);
             showBandMenu (hit);
         }
         else
@@ -502,42 +600,86 @@ void EqGraph::mouseDown (const juce::MouseEvent& e)
             juce::PopupMenu m;
             for (float r : { 6.0f, 12.0f, 18.0f, 30.0f })
                 m.addItem (theme::ui ("Escala ±") + juce::String ((int) r) + " dB", true, dbRange == r, [this, r] { dbRange = r; repaint(); });
+            m.addSeparator();
+            m.addItem (theme::ui ("Mostrar la propuesta original al personalizar"), true, showReference,
+                       [this] { setShowReference (! showReference); });
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
         }
         return;
     }
-    setSelectedBand (hit);
+    if (hit >= 0 && e.mods.isAltDown())
+    {
+        // Escucha aislada mientras se mantiene pulsado (Alt + clic): no cambia la curva
+        auditioning = true;
+        processor.setAuditionBand (hit);
+        setSelectedBand (hit);
+        repaint();
+        return;
+    }
+    if (hit >= 0 && ! simple && (e.mods.isShiftDown() && ! e.mods.isCommandDown()) && e.getNumberOfClicks() == 1 && dragging < 0
+        && multi.count() > 0 && ! multi[(size_t) hit])
+    {
+        multi.set ((size_t) hit); // Shift + clic añade a la selección
+        selected = hit;
+        if (onSelectionChanged) onSelectionChanged (hit);
+        repaint();
+    }
+    else if (hit < 0 || ! multi[(size_t) hit])
+        setSelectedBand (hit);
+    else
+    {
+        selected = hit;
+        if (onSelectionChanged) onSelectionChanged (hit);
+    }
     if (hit >= 0)
     {
-        processor.getUndoManager().beginNewTransaction ("Mover banda " + juce::String (hit + 1));
+        const auto list = selectionList();
+        beginTransaction (list.size() > 1 ? "Mover " + juce::String ((int) list.size()) + " bandas" : "Mover banda " + juce::String (hit + 1));
         dragging = hit;
         dragStart = e.position;
+        dragGainOnly = e.mods.isCommandDown();
+        for (int b : list)
+        {
+            dragStarts[(size_t) b] = { (float) bands[(size_t) b].freqHz, (float) bands[(size_t) b].gainDb };
+            beginGesture (b);
+        }
         dragStartFreq = (float) bands[(size_t) hit].freqHz;
         dragStartGain = (float) bands[(size_t) hit].gainDb;
-        beginGesture (hit);
     }
 }
 
 void EqGraph::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! editable) return;
+    if (! editable || auditioning) return;
     if (dragging < 0)
         return;
+    // Shift = ajuste fino (×0,2); Ctrl/Cmd = solo ganancia (la frecuencia no se mueve)
     const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
     const auto delta = (e.position - dragStart) * fine;
-    const float newX = xForFreq (dragStartFreq) + delta.x;
-    setParam (dragging, "freq", juce::jlimit ((float) kMinFreq, (float) kMaxFreq, freqForX (newX)));
-    if (typeHasGain (bands[(size_t) dragging].type))
+    const float octPerPixel = std::log2 (kMaxF / kMinF) / plot.getWidth();
+    const float gainDelta = dbForY (yForDb (0.0f) + delta.y);
+    for (int b : selectionList())
     {
-        const float newDb = dragStartGain + (dbForY (yForDb (0.0f) + delta.y));
-        setParam (dragging, "gain", juce::jlimit ((float) -kMaxGainDb, (float) kMaxGainDb, newDb));
+        if (processor.getProposals().isLocked (b)) continue; // bloqueada: no se mueve
+        if (! dragGainOnly)
+            setParam (b, "freq", juce::jlimit ((float) kMinFreq, (float) kMaxFreq, dragStarts[(size_t) b].freq * std::exp2 (delta.x * octPerPixel)));
+        if (typeHasGain (bands[(size_t) b].type))
+            setParam (b, "gain", juce::jlimit ((float) -kMaxGainDb, (float) kMaxGainDb, dragStarts[(size_t) b].gain + gainDelta));
     }
 }
 
 void EqGraph::mouseUp (const juce::MouseEvent&)
 {
+    if (auditioning)
+    {
+        auditioning = false;
+        processor.setAuditionBand (-1);
+        repaint();
+        return;
+    }
     if (dragging >= 0)
-        endGesture (dragging);
+        for (int b : selectionList())
+            endGesture (b);
     dragging = -1;
 }
 
@@ -545,12 +687,10 @@ void EqGraph::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! editable) return;
     const int hit = hitTestNode (e.position);
-    auto& undo = processor.getUndoManager();
     if (hit >= 0)
     {
-        undo.beginNewTransaction ("Eliminar banda " + juce::String (hit + 1));
-        setParam (hit, "on", 0.0f);
-        setSelectedBand (-1);
+        if (simple) deleteBands ({ hit });  // modo simple: doble clic elimina, como antes
+        else showValueEditor (hit);         // avanzado: valores exactos
         return;
     }
     if (! plot.contains (e.position))
@@ -558,12 +698,12 @@ void EqGraph::mouseDoubleClick (const juce::MouseEvent& e)
 
     int free = -1;
     for (int b = 0; b < kMaxBands && free < 0; ++b)
-        if (! bands[(size_t) b].enabled)
+        if (! bands[(size_t) b].enabled && ! processor.getProposals().isLocked (b))
             free = b;
     if (free < 0)
         return;
 
-    undo.beginNewTransaction ("Crear banda " + juce::String (free + 1));
+    beginTransaction ("Crear banda " + juce::String (free + 1));
     const float f = freqForX (e.position.x);
     FilterType type = FilterType::Bell;
     if (f < 35.0f) type = FilterType::LowCut;
@@ -574,6 +714,7 @@ void EqGraph::mouseDoubleClick (const juce::MouseEvent& e)
     setParam (free, "q", type == FilterType::Bell ? 1.0f : 0.7071f);
     setParam (free, "slope", type == FilterType::Bell ? 1.0f : 3.0f);
     setParam (free, "place", 0.0f);
+    setParam (free, "active", 1.0f);
     setParam (free, "on", 1.0f);
     setSelectedBand (free);
 }
@@ -582,11 +723,106 @@ void EqGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
 {
     if (! editable) return;
     const int hit = hitTestNode (e.position);
-    const int b = hit >= 0 ? hit : selected;
-    if (b < 0 || ! bands[(size_t) b].enabled)
+    std::vector<int> list = hit >= 0 && ! multi[(size_t) hit] ? std::vector<int> { hit } : selectionList();
+    if (list.empty())
         return;
-    const float q = getParam (b, "q") * std::pow (1.25f, w.deltaY * (w.isReversed ? -4.0f : 4.0f));
-    setParam (b, "q", juce::jlimit ((float) kMinQ, (float) kMaxQ, q));
+    // Una ráfaga de rueda (eventos separados < 600 ms) es una sola acción de deshacer
+    const auto now = juce::Time::getMillisecondCounter();
+    if (now - lastWheelMs > 600)
+        beginTransaction (list.size() > 1 ? "Q de " + juce::String ((int) list.size()) + " bandas" : "Q banda " + juce::String (list[0] + 1));
+    lastWheelMs = now;
+    const float step = e.mods.isShiftDown() ? 1.05f : 1.25f; // Shift = ajuste fino
+    for (int b : list)
+    {
+        if (processor.getProposals().isLocked (b)) continue;
+        const float q = getParam (b, "q") * std::pow (step, w.deltaY * (w.isReversed ? -4.0f : 4.0f));
+        setParam (b, "q", juce::jlimit ((float) kMinQ, (float) kMaxQ, q));
+    }
+}
+
+bool EqGraph::keyPressed (const juce::KeyPress& k)
+{
+    if (! editable) return false;
+    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey)
+    {
+        deleteBands (selectionList());
+        return true;
+    }
+    if (! simple && k.getModifiers().isCommandDown() && k.getKeyCode() == 'A')
+    {
+        multi.reset();
+        for (int b = 0; b < kMaxBands; ++b) if (bands[(size_t) b].enabled) multi.set ((size_t) b);
+        repaint();
+        return true;
+    }
+    return false;
+}
+
+namespace
+{
+    /** Editor de valores exactos: frecuencia, ganancia y Q escritos a mano (una acción de deshacer cada uno). */
+    class ValueEditor final : public juce::Component
+    {
+    public:
+        ValueEditor (juce::AudioProcessorValueTreeState& s, juce::UndoManager& u, int b) : state (s), undo (u), band (b)
+        {
+            const std::array<std::pair<const char*, const char*>, 3> rows { { { "freq", "Frecuencia (Hz)" }, { "gain", "Ganancia (dB)" }, { "q", "Q" } } };
+            for (size_t i = 0; i < 3; ++i)
+            {
+                auto& l = labels[i];
+                auto& v = values[i];
+                l.setText (theme::ui (rows[i].second), juce::dontSendNotification);
+                l.setColour (juce::Label::textColourId, theme::textDim);
+                v.setEditable (true, true, false);
+                v.setColour (juce::Label::backgroundColourId, theme::background);
+                v.setColour (juce::Label::textColourId, theme::text);
+                v.setColour (juce::Label::outlineColourId, theme::outline);
+                const juce::String id = params::bandId (band, rows[i].first);
+                v.setText (juce::String (state.getRawParameterValue (id)->load(), i == 0 ? 1 : 2), juce::dontSendNotification);
+                v.onTextChange = [this, id, &v]
+                {
+                    auto* p = state.getParameter (id);
+                    const float x = v.getText().replaceCharacter (',', '.').retainCharacters ("0123456789.-k").getFloatValue()
+                                    * (v.getText().containsIgnoreCase ("k") ? 1000.0f : 1.0f);
+                    if (p == nullptr || ! std::isfinite (x)) return;
+                    state.copyState(); // vuelca cambios pendientes al árbol (ver ProposalController::syncTree)
+                    undo.beginNewTransaction (theme::ui ("Valor exacto banda ") + juce::String (band + 1));
+                    const float legal = p->convertFrom0to1 (p->convertTo0to1 (x));
+                    p->beginChangeGesture();
+                    state.getParameterAsValue (id).setValue (legal);
+                    p->endChangeGesture();
+                    v.setText (juce::String (legal, id.endsWith ("freq") ? 1 : 2), juce::dontSendNotification);
+                };
+                addAndMakeVisible (l);
+                addAndMakeVisible (v);
+            }
+            setSize (240, 3 * 28 + 12);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (6);
+            for (size_t i = 0; i < 3; ++i)
+            {
+                auto row = r.removeFromTop (28);
+                labels[i].setBounds (row.removeFromLeft (120));
+                values[i].setBounds (row.reduced (0, 3));
+            }
+        }
+
+    private:
+        juce::AudioProcessorValueTreeState& state;
+        juce::UndoManager& undo;
+        int band;
+        std::array<juce::Label, 3> labels, values;
+    };
+} // namespace
+
+void EqGraph::showValueEditor (int band)
+{
+    if (band < 0 || ! bands[(size_t) band].enabled) return;
+    auto editor = std::make_unique<ValueEditor> (state, processor.getUndoManager(), band);
+    const auto pos = nodePosition (band).toInt();
+    juce::CallOutBox::launchAsynchronously (std::move (editor), juce::Rectangle<int> (pos.x - 6, pos.y - 6, 12, 12), this);
 }
 
 void EqGraph::showBandMenu (int band)
@@ -595,10 +831,13 @@ void EqGraph::showBandMenu (int band)
     const int curType = (int) getParam (band, "type");
     const int curSlope = (int) getParam (band, "slope");
     const int curPlace = (int) getParam (band, "place");
-    auto set = [this, band] (const char* field, float v, const juce::String& what)
+    auto& props = processor.getProposals();
+    const auto list = selectionList();
+    auto set = [this, list] (const char* field, float v, const juce::String& what)
     {
-        processor.getUndoManager().beginNewTransaction (what);
-        setParam (band, field, v);
+        beginTransaction (what);
+        for (int b : list)
+            if (! processor.getProposals().isLocked (b)) setParam (b, field, v);
     };
     const auto typeNames = params::filterTypeNames();
     for (int i = 0; i < typeNames.size(); ++i)
@@ -609,12 +848,23 @@ void EqGraph::showBandMenu (int band)
     const auto placeNames = params::placementNames();
     for (int i = 0; i < placeNames.size(); ++i)
         places.addItem (placeNames[i], true, curPlace == i, [set, i] { set ("place", (float) i, theme::ui ("Ubicación")); });
-    m.addSectionHeader ("Banda " + juce::String (band + 1));
+    m.addSectionHeader (list.size() > 1 ? juce::String ((int) list.size()) + " bandas seleccionadas" : "Banda " + juce::String (band + 1));
     m.addSubMenu ("Tipo", types);
     m.addSubMenu ("Pendiente (cortes)", slopes);
     m.addSubMenu ("Canal", places);
     m.addSeparator();
-    m.addItem ("Eliminar", [this, set] { set ("on", 0.0f, "Eliminar banda"); setSelectedBand (-1); });
+    const bool isActive = active[(size_t) band];
+    m.addItem (isActive ? "Desactivar" : "Activar", [set, isActive] { set ("active", isActive ? 0.0f : 1.0f, isActive ? "Desactivar banda" : "Activar banda"); });
+    const bool locked = props.isLocked (band);
+    m.addItem (locked ? "Desbloquear" : theme::ui ("Bloquear (protegerla de nuevas propuestas)"), [this, list, locked]
+               { for (int b : list) processor.getProposals().setLocked (b, ! locked); repaint(); });
+    m.addItem (theme::ui ("Escuchar aislada (Alt + clic mantenido)"), [this, band]
+               { processor.setAuditionBand (processor.getAuditionBand() == band ? -1 : band); repaint(); });
+    if (! simple) m.addItem ("Valores exactos...", [this, band] { showValueEditor (band); });
+    if (props.isBandModified (band))
+        m.addItem ("Restaurar desde la propuesta " + props.getAppliedKey(), [this, band] { processor.getProposals().restoreBand (band); });
+    m.addSeparator();
+    m.addItem ("Eliminar", [this, list] { deleteBands (list); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 } // namespace prism

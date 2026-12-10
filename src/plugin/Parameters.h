@@ -8,7 +8,7 @@
 
 namespace prism::params
 {
-constexpr int kStateVersion = 1;
+constexpr int kStateVersion = 2; // 2 = Fase 4 (parámetro active por banda, Band Pass, bloqueos, personalización)
 
 enum class PhaseMode : int { Minimum = 0, Linear = 1 };
 
@@ -38,11 +38,14 @@ struct Snapshotter
         std::atomic<float>* q = nullptr;
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* place = nullptr;
+        std::atomic<float>* active = nullptr;
     };
 
     explicit Snapshotter (juce::AudioProcessorValueTreeState& state);
 
     void readBands (BandArray& out) const noexcept;
+    /** Frecuencia y Q de escucha aislada de una banda (los shelves y cortes se escuchan en torno a su esquina). */
+    void readAudition (int band, float& freqHz, float& q) const noexcept;
     float outGainDb() const noexcept { return outGain->load(); }
     bool autoGain() const noexcept { return autoGainOn->load() > 0.5f; }
     PhaseMode phaseMode() const noexcept { return phase->load() > 0.5f ? PhaseMode::Linear : PhaseMode::Minimum; }

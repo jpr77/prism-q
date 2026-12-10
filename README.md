@@ -74,10 +74,35 @@ escritas a mano, no un modelo entrenado, y todavía no se han validado con prueb
 
 ![Modo simple](docs/img/ui_phase3_simple.png)
 
-## Uso del gráfico
-Doble clic crea una banda y doble clic sobre un nodo la elimina. Arrastra para mover el nodo, usa la rueda
-para cambiar la Q y mantén Shift para el ajuste fino. Clic derecho abre el tipo, la pendiente y el canal;
-clic derecho en vacío cambia la escala. Ctrl+Z / Ctrl+Shift+Z deshacen y rehacen.
+## Edición manual (Fase 4)
+Flujo: **Analizar → Comparar → Elegir → Personalizar → Aplicar**. También funciona como ecualizador manual
+sin analizar.
+
+| Acción | Cómo |
+|---|---|
+| Crear banda | Doble clic en el gráfico |
+| Mover frecuencia y ganancia | Arrastrar el nodo (Shift = fino ×0,2; Ctrl/Cmd = solo ganancia) |
+| Q | Rueda sobre el nodo (Shift = fino) |
+| Valores exactos | Doble clic en el nodo (avanzado) o escribir en las cajas del panel BANDA |
+| Seleccionar varias | Shift + clic; Ctrl+A todas. Arrastrar, rueda, tipo y canal actúan sobre todas |
+| Escuchar una banda aislada | Alt + clic mantenido en el nodo, o SOLO en el panel BANDA (nunca sube el nivel) |
+| Activar/desactivar, bloquear, restaurar, eliminar | Clic derecho en el nodo, o botones del panel BANDA; Supr elimina |
+| Historial | HISTORIAL junto a UNDO/REDO: elige un punto para volver a él |
+| Curva de referencia | Al modificar una propuesta aplicada se ve la original en discontinuo (clic derecho en vacío para ocultarla) |
+
+**Personalizar una propuesta:** aplica A, B o C y edita lo que quieras. La tarjeta muestra
+"APLICADA · MODIFICADA"; **TU VERSIÓN** (tecla 4) la escucha a igual sonoridad que el original y que la
+propuesta sin cambios; **RESTAURAR** vuelve a la propuesta. Si cambias a otra propuesta y vuelves, tus
+cambios siguen ahí.
+
+**Bloquear bandas:** una banda bloqueada (candado en el nodo) no la cambia un análisis nuevo ni aplicar una
+propuesta, y las propuestas la tienen en cuenta en lugar de contrarrestarla.
+
+**Auto gain:** opcional; con un análisis hecho compensa la sonoridad según el espectro real de la pista, y
+cambia de forma suave (150 ms) para que editar no dé saltos de volumen.
+
+**Intensidad:** 0 % = original, 100 % = la curva tal cual, hasta 150 % para acentuarla (las ganancias
+grandes crecen menos que las pequeñas, para no exagerar).
 
 ## Documentación
 [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) · [CLAUDE.md](CLAUDE.md) ·

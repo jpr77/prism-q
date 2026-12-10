@@ -73,6 +73,17 @@ void DesignWorker::designNow()
 
     BandArray bands {};
     snapshot.readBands (bands);
+    {
+        // Auto gain con las bandas del usuario (no con la curva que suena durante una comparación)
+        std::optional<double> change;
+        {
+            std::lock_guard<std::mutex> l (estimatorLock);
+            if (estimator) change = estimator (bands, snapshot.intensity());
+        }
+        CurveModel userCurve;
+        userCurve.set (bands, snapshot.intensity(), rate);
+        autoGainDb.store ((float) (change ? juce::jlimit (-24.0, 24.0, -*change) : estimateAutoGainDb (userCurve, numCh)));
+    }
     if (compare != nullptr)
     {
         float unused = 0.0f;
@@ -80,8 +91,6 @@ void DesignWorker::designNow()
     }
     CurveModel curve;
     curve.set (bands, snapshot.intensity(), rate);
-
-    autoGainDb.store ((float) estimateAutoGainDb (curve, numCh));
 
     LinearPhaseSet set;
     designLinearPhaseSet (curve, numCh, linearPhaseLength (rate), set);

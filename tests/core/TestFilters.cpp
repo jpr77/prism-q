@@ -37,6 +37,8 @@ std::complex<double> rbjResponse (FilterType t, double f0, double gainDb, double
             b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha; break;
         case FilterType::Notch:
             b0 = 1; b1 = -2 * c; b2 = 1; a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha; break;
+        case FilterType::BandPass:
+            b0 = alpha; b1 = 0; b2 = -alpha; a0 = 1 + alpha; a1 = -2 * c; a2 = 1 - alpha; break;
         default: break;
     }
     const std::complex<double> z1 = std::polar (1.0, -2.0 * kPi * f / fs);
@@ -72,7 +74,7 @@ TEST (Design_MatchesIndependentCookbookBiquads)
     // Dos derivaciones distintas (SVF analítico vs. biquad RBJ en z) deben coincidir.
     double worst = 0.0;
     const FilterType types[] { FilterType::Bell, FilterType::LowShelf, FilterType::HighShelf,
-                               FilterType::LowCut, FilterType::HighCut, FilterType::Notch };
+                               FilterType::LowCut, FilterType::HighCut, FilterType::Notch, FilterType::BandPass };
     for (double fs : kRates)
         for (auto t : types)
             for (double f0 : { 40.0, 250.0, 1000.0, 5000.0, 15000.0 })
@@ -123,6 +125,68 @@ TEST (Design_KeyPointsExact)
     }
     // Notch: cero profundo en fc
     CHECK_LT (designMagDb (band (FilterType::Notch, 3000, 0, 4.0), fs, 3000.0), -200.0);
+    // Band pass: 0 dB exactos en fc, nunca por encima, −3 dB en los extremos del ancho de banda (Q)
+    for (double q : { 0.5, 2.0, 10.0 })
+    {
+        CHECK_NEAR (designMagDb (band (FilterType::BandPass, 2000, 0, q), fs, 2000.0), 0.0, 1e-9);
+        double maxDb = -1e9;
+        for (double f = 20.0; f < 23000.0; f *= 1.01)
+            maxDb = std::max (maxDb, designMagDb (band (FilterType::BandPass, 2000, 0, q), fs, f));
+        CHECK_LT (maxDb, 1e-9);
+    }
+}
+
+TEST (Stability_ExtremeSettings_AllTypes)
+{
+    // Frecuencias en los límites, Q extremas y ganancias máximas, a todas las frecuencias de muestreo
+    double worstPeak = 0.0;
+    bool finite = true;
+    int cases = 0;
+    for (double fs : kRates)
+        for (int t = 0; t < (int) FilterType::Count; ++t)
+            for (double f0 : { kMinFreq, 20.0, 0.45 * fs, kMaxFreq })
+                for (double q : { kMinQ, 0.7071, kMaxQ })
+                    for (double g : { -kMaxGainDb, kMaxGainDb })
+                    {
+                        BandArray bands {};
+                        bands[0] = band ((FilterType) t, f0, g, q, kSlopeCount - 1);
+                        CurveModel m;
+                        m.set (bands, 1.5, fs);
+                        double maxMag = 0.0;
+                        for (double f = 5.0; f < 0.5 * fs; f *= 1.02) maxMag = std::max (maxMag, m.totalMagnitude (f));
+                        for (double d = 1e-2; d > 1e-7; d *= 0.8) // la región junto a Nyquist (bandas ajustadas allí)
+                            maxMag = std::max (maxMag, m.totalMagnitude (0.5 * fs * (1.0 - d)));
+                        FilterEngine e;
+                        e.prepare (fs);
+                        e.setBands (bands, 1.5);
+                        StereoBuffer buf (4096);
+                        std::mt19937 rng (7);
+                        std::uniform_real_distribution<double> u (-0.5, 0.5);
+                        double peak = 0.0;
+                        for (int blk = 0; blk < 12; ++blk)
+                        {
+                            for (size_t i = 0; i < 4096; ++i) { buf.l[i] = u (rng); buf.r[i] = u (rng); }
+                            double* ch[2] = { buf.l.data(), buf.r.data() };
+                            e.process (ch, 2, 4096);
+                            for (size_t i = 0; i < 4096; ++i)
+                            {
+                                finite &= std::isfinite (buf.l[i]) && std::isfinite (buf.r[i]);
+                                if (blk >= 2) // tras el fundido de entrada de la banda (que deja pasar la señal seca)
+                                    peak = std::max ({ peak, std::abs (buf.l[i]), std::abs (buf.r[i]) });
+                            }
+                        }
+                        // Cota: entrada de pico 0,5 por la ganancia máxima analítica, con margen para la cresta del ruido
+                        // filtrado por resonancias muy estrechas (Q 40). Una inestabilidad daría valores ~1e30 o NaN.
+                        const double ratio = peak / std::max (1e-6, 0.5 * maxMag);
+                        if (ratio > 16.0)
+                            std::printf ("    caso: fs %.0f tipo %d f %.1f q %.3f g %.0f → pico %.3g, máx|H| %.3g\n", fs, t, f0, q, g, peak, maxMag);
+                        worstPeak = std::max (worstPeak, ratio);
+                        ++cases;
+                    }
+    metric ("Combinaciones extremas probadas", cases, "");
+    metric ("Peor pico / (0,5 · máx|H|)", worstPeak, "");
+    CHECK (finite);
+    CHECK_LT (worstPeak, 16.0);
 }
 
 TEST (Measured_ImpulseResponseMatchesAnalytic_AllSampleRates)
@@ -196,7 +260,18 @@ TEST (Intensity_ScalesGainOnly)
     full.set (bands, 1.0, fs);
     over.set (bands, 1.5, fs);
     CHECK_NEAR (toDb (half.bandMagnitude (0, 1000)), 3.0, 1e-9);
-    CHECK_NEAR (toDb (over.bandMagnitude (0, 1000)), 9.0, 1e-9);
+    // Por encima del 100 % la ganancia crece de forma atenuada (effectiveGainDb): 6 dB → 7,5 dB al 150 %
+    CHECK_NEAR (toDb (over.bandMagnitude (0, 1000)), 7.5, 1e-9);
+    BandArray big {};
+    big[0] = band (FilterType::Bell, 1000, 18.0, 1.0);
+    CurveModel bigOver, bigFull;
+    bigOver.set (big, 1.5, fs);
+    CHECK_NEAR (toDb (bigOver.bandMagnitude (0, 1000)), 20.25, 1e-9);
+    bigFull.set (big, 1.0, fs);
+    CHECK_NEAR (toDb (bigFull.bandMagnitude (0, 1000)), 18.0, 1e-9);
+    // Continua y monótona en el 100 %
+    CHECK_NEAR (effectiveGainDb (6.0, 1.0 + 1e-9), 6.0, 1e-6);
+    CHECK (effectiveGainDb (-6.0, 1.4) < effectiveGainDb (-6.0, 1.2));
     CHECK_NEAR (toDb (half.bandMagnitude (1, 50)), toDb (full.bandMagnitude (1, 50)), 1e-12);
 }
 
@@ -377,7 +452,7 @@ TEST (Stability_RandomAutomation_LongSession)
             for (auto& p : bands)
             {
                 p.enabled = u (rng) < 0.6;
-                p.type = (FilterType) (int) (u (rng) * 6);
+                p.type = (FilterType) (int) (u (rng) * (int) FilterType::Count);
                 p.freqHz = 10.0 * std::pow (3000.0, u (rng));
                 p.gainDb = -30.0 + 60.0 * u (rng);
                 p.q = 0.025 * std::pow (1600.0, u (rng));

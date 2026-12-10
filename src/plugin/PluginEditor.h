@@ -27,7 +27,8 @@ private:
     juce::TooltipWindow tooltips { this, 500 };
 
     juce::TextButton analyzeButton { "ANALYZE" };
-    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" };
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, historyButton { "HISTORIAL" };
+    void showHistory();
     juce::ComboBox phaseBox;
     juce::TextButton autoGainButton { "AUTO GAIN" }, originalButton { "ORIGINAL" };
     juce::Slider intensity, output;

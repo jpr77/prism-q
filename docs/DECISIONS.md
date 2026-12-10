@@ -162,3 +162,50 @@ usuario decida sin sesgo, no una prueba auditiva formal (eso es la Fase 7).
 Oculta la edición de bandas, el análisis detallado, la fase y la salida; deja Analizar, las tres tarjetas,
 Original, A ciegas, Aplicar, intensidad y deshacer. Se guarda en el estado del plugin (no es un parámetro
 automatizable).
+
+## Fase 4 — Control manual profesional y experiencia híbrida
+(El usuario redefinió las fases 4 y 5 el 10-12-2026; la EQ dinámica y la comunicación entre instancias pasan
+a fases posteriores. Ver ROADMAP.md.)
+
+**D31 — "Existe" y "activa" son parámetros distintos.** `bNN_on` sigue indicando que la banda existe (estado
+compatible con la Fase 3) y el nuevo `bNN_active` (por defecto On) la desactiva sin perder sus ajustes. Los
+proyectos antiguos cargan con todas las bandas activas (prueba con una sesión real de la Fase 3).
+
+**D32 — Band Pass al final de la lista de tipos.** SVF con m1 = k: 0 dB exactos en fc y nunca por encima,
+12 dB/oct a cada lado. Se añadió al final para no cambiar los índices guardados de los tipos existentes. Los
+proyectos guardan el valor real del parámetro, así que se restauran bien; una curva de automatización ya
+grabada sobre "Type" en el host sí cambia de escala normalizada (6 → 7 opciones). Se documenta como limitación.
+
+**D33 — Intensidad por encima del 100 % con crecimiento atenuado.** Hasta el 100 % la ganancia es
+proporcional. Por encima, ganancia·(1 + (s−1)/(1+|g|/6)): una campana de 2 dB al 150 % llega a 2,75 dB y una
+de 18 dB solo a 20,25 dB. Subir la intensidad acentúa la intención sin llevar los extremos a lo inutilizable.
+Afecta igual al motor, al gráfico, al FIR y a las estimaciones (todos usan `designBand`).
+
+**D34 — Escucha aislada (Band Solo) como paso banda en la salida.** SVF paso banda (≤ 0 dB) sobre la señal ya
+procesada, con fundido de 15 ms y seguimiento suavizado (τ 30 ms) de la frecuencia y la Q. Campanas, notch y
+paso banda usan su Q (mínimo 0,7); shelves y cortes, Q 0,9 alrededor de la esquina. Nunca sube el nivel por
+encima de lo que ya suena. Se activa con Alt + clic mantenido en el nodo o con el botón SOLO.
+
+**D35 — Deshacer: una acción por gesto.** Arrastre del nodo (una o varias bandas), ráfaga de rueda
+(< 600 ms entre eventos), arrastre o texto escrito en un control, cambio de desplegable, aplicar o restaurar
+una propuesta. Los cambios que llegan del gráfico o del host no abren transacciones en el panel de banda
+(se detectan la edición de texto con `getValueFromText` y la apertura del desplegable). Antes de escribir
+bandas por el árbol de estado se vuelcan los cambios pendientes del APVTS (`copyState`), porque el árbol se
+actualiza con un temporizador y un valor "igual" al desfasado no tendría efecto.
+
+**D36 — Personalización por propuesta.** Al aplicar una propuesta se guarda su versión original (referencia).
+Si el usuario la modifica y aplica otra, la versión personalizada se conserva y se recupera al volver.
+RESTAURAR (banda o propuesta completa) es deshacible. "TU VERSIÓN" escucha las bandas actuales a igual
+sonoridad que el original y las propuestas. Todo se guarda en el proyecto; un análisis nuevo descarta las
+versiones personalizadas de las propuestas anteriores (restaurar un proyecto no).
+
+**D37 — Bloqueo de bandas.** Una banda bloqueada no la cambian las propuestas, Aplicar, Restaurar, arrastres
+en grupo ni Eliminar. El generador recibe su respuesta: la suma a la curva fija, no corrige en la zona donde
+actúa (|respuesta| > 0,5 dB) y no penaliza su ganancia como daño tímbrico, así no la contrarresta
+(prueba: realce bloqueado de +4 dB en 3 kHz con dureza detectada → las propuestas ya no recortan allí).
+Cambiar un bloqueo recalcula las propuestas sin volver a analizar.
+
+**D38 — Auto gain con el espectro analizado y suavizado lento.** Si hay un análisis, el auto gain estima el
+cambio de sonoridad de la curva sobre el espectro real de la pista (como la comparación A/B/C); si no, sobre
+ruido rosa (Fase 1). En el motor se suaviza con τ = 150 ms para que editar no produzca saltos de volumen.
+Sigue siendo opcional (botón AUTO GAIN).

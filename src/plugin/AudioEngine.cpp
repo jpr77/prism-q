@@ -44,12 +44,49 @@ void AudioEngine::prepare (double sampleRate, int maxBlockSize, int numChannels,
     originalStep = 1.0 / (0.020 * fs);
     outGainLin = 1.0;
     originalMix = 0.0;
+    auditionStep = 1.0 / (0.015 * fs);
+    auditionMix = 0.0;
+    auditionPrimed = false;
+    autoGainDbSmoothed = 0.0;
+    for (auto& s : auditionState) s.reset();
 
     for (int c = 0; c < 2; ++c)
     {
         inPeak[c] = 0.0f;
         outPeak[c] = 0.0f;
     }
+}
+
+void AudioEngine::updateAudition (const EngineControls& c, int n) noexcept
+{
+    if (! c.audition && auditionMix <= 0.0)
+    {
+        auditionPrimed = false;
+        for (auto& s : auditionState) s.reset();
+        return;
+    }
+    const double tF = std::log (juce::jlimit (20.0, 0.45 * fs, c.auditionFreq));
+    const double tQ = std::log (juce::jlimit (0.3, 12.0, c.auditionQ));
+    if (! auditionPrimed)
+    {
+        auditionLogF = tF;
+        auditionLogQ = tQ;
+        auditionPrimed = true;
+    }
+    else
+    {
+        const double a = std::exp (-(double) n / (0.030 * fs)); // τ 30 ms al seguir una banda que se mueve
+        auditionLogF = tF + a * (auditionLogF - tF);
+        auditionLogQ = tQ + a * (auditionLogQ - tQ);
+    }
+    BandParams bp;
+    bp.enabled = true;
+    bp.type = FilterType::BandPass;
+    bp.freqHz = std::exp (auditionLogF);
+    bp.q = std::exp (auditionLogQ);
+    BandDesign d;
+    designBand (bp, 1.0, fs, d);
+    auditionCoeffs = d.sections[0];
 }
 
 void AudioEngine::reset()
@@ -206,9 +243,18 @@ void AudioEngine::processChunk (float* const* io, int numCh, int n, const Engine
     }
 
     // --- Ganancia de salida, Original y fundido de cambio de modo
+    // El auto gain se suaviza más despacio (τ 150 ms) que la salida: editar bandas no produce saltos de volumen.
+    {
+        const double target = c.autoGain ? (double) c.autoGainDb : 0.0;
+        const double a = std::exp (-(double) n / (0.150 * fs));
+        autoGainDbSmoothed = target + a * (autoGainDbSmoothed - target);
+        if (std::abs (autoGainDbSmoothed - target) < 1e-4) autoGainDbSmoothed = target;
+    }
     // Durante la comparación la salida y el auto gain no intervienen: solo la compensación a igual sonoridad.
     const double targetGain = juce::Decibels::decibelsToGain (c.compare ? (double) c.compareGainDb
-                                                                         : (double) c.outGainDb + (c.autoGain ? (double) c.autoGainDb : 0.0));
+                                                                         : (double) c.outGainDb + autoGainDbSmoothed);
+    updateAudition (c, n);
+    const double targetAudition = c.audition ? 1.0 : 0.0;
     const double targetOriginal = c.original ? 1.0 : 0.0;
     const bool modeSwitching = c.mode != activeMode;
 
@@ -220,9 +266,18 @@ void AudioEngine::processChunk (float* const* io, int numCh, int n, const Engine
         if (modeSwitching) modeGain = juce::jmax (0.0, modeGain - modeFadeStep);
         else if (modeGain < 1.0) modeGain = juce::jmin (1.0, modeGain + modeFadeStep);
 
+        if (auditionMix < targetAudition) auditionMix = juce::jmin (targetAudition, auditionMix + auditionStep);
+        else if (auditionMix > targetAudition) auditionMix = juce::jmax (targetAudition, auditionMix - auditionStep);
+
         for (int ch = 0; ch < numCh; ++ch)
         {
-            const double processed = wet[ch][i] * outGainLin;
+            double processed = wet[ch][i] * outGainLin;
+            if (auditionMix > 0.0 || c.audition)
+            {
+                // El filtro corre también durante el fundido de entrada para tener estado al mezclar
+                const double a = processSection (auditionCoeffs, auditionState[ch], processed);
+                processed += auditionMix * (a - processed);
+            }
             const double y = (originalMix <= 0.0 ? processed : processed + originalMix * (dry[ch][i] - processed)) * modeGain;
             io[ch][i] = (float) y;
         }

@@ -26,10 +26,18 @@ ProposalPanel::ProposalPanel (ProposalController& p, AnalysisController& a) : pr
     {
         if (proposals.getListening() >= 1) proposals.apply (proposals.getListening());
     };
+    yoursButton.setTooltip (theme::ui ("Escucha tus bandas actuales a la misma sonoridad que el original y las propuestas, "
+                                       "para compararlas con la propuesta sin tus cambios (tecla 4)."));
+    yoursButton.onClick = [this]
+    { proposals.listen (proposals.getListening() == CompareSlots::kCurrent ? CompareSlots::kOff : CompareSlots::kCurrent); };
+    restoreButton.setTooltip (theme::ui ("Devuelve todas las bandas (salvo las bloqueadas) a la propuesta aplicada. Se puede deshacer."));
+    restoreButton.onClick = [this] { proposals.restoreAll(); };
     status.setFont (theme::font (12.0f));
+    status.setMinimumHorizontalScale (0.75f);
     status.setColour (juce::Label::textColourId, theme::textDim);
     for (juce::Component* c : { (juce::Component*) &originalButton, (juce::Component*) &blindButton,
-                                (juce::Component*) &applyButton, (juce::Component*) &status })
+                                (juce::Component*) &applyButton, (juce::Component*) &status, (juce::Component*) &yoursButton,
+                                (juce::Component*) &restoreButton })
         addAndMakeVisible (c);
     refresh();
 }
@@ -52,8 +60,13 @@ void ProposalPanel::refresh()
     blindButton.setEnabled (ready);
     originalButton.setToggleState (listening == CompareSlots::kOriginal, juce::dontSendNotification);
     blindButton.setToggleState (proposals.isBlind(), juce::dontSendNotification);
-    applyButton.setEnabled (ready && listening >= 1);
-    if (ready && listening >= 1)
+    const bool modified = proposals.isModified();
+    yoursButton.setVisible (ready && proposals.getActiveCandidate() >= 0);
+    yoursButton.setToggleState (listening == CompareSlots::kCurrent, juce::dontSendNotification);
+    restoreButton.setVisible (modified);
+    restoreButton.setButtonText ("RESTAURAR " + proposals.getAppliedKey());
+    applyButton.setEnabled (ready && listening >= 1 && listening <= 3);
+    if (ready && listening >= 1 && listening <= 3)
         applyButton.setButtonText (proposals.isBlind() && ! proposals.isRevealed() ? theme::ui ("ELEGIR ") + juce::String (listening)
                                                                                     : "APLICAR " + U (set->candidates[(size_t) proposals.candidateForDisplay (listening)].key));
     else
@@ -64,6 +77,8 @@ void ProposalPanel::refresh()
         s = {};
     else if (listening == CompareSlots::kOriginal)
         s = theme::ui ("Escuchando el ORIGINAL (sin procesar).");
+    else if (listening == CompareSlots::kCurrent)
+        s = theme::ui ("Escuchando TU VERSIÓN (bandas actuales) a igual sonoridad (compensación ") + dB (proposals.matchGainDbFor (listening)) + ").";
     else if (listening >= 1)
     {
         const float g = proposals.matchGainDbFor (listening);
@@ -87,6 +102,10 @@ void ProposalPanel::resized()
     originalButton.setBounds (top.removeFromLeft (96));
     top.removeFromLeft (6);
     blindButton.setBounds (top.removeFromLeft (96));
+    top.removeFromLeft (6);
+    yoursButton.setBounds (top.removeFromLeft (110));
+    top.removeFromLeft (6);
+    restoreButton.setBounds (top.removeFromLeft (120));
     applyButton.setBounds (top.removeFromRight (120));
     top.removeFromRight (8);
     status.setBounds (top.reduced (8, 0));
@@ -174,6 +193,19 @@ void ProposalPanel::paintCard (juce::Graphics& g, juce::Rectangle<int> r, int sl
         return;
     }
 
+    if (proposals.getActiveCandidate() == c || proposals.hasCustomVersion (c))
+    {
+        // Indicador discreto: aplicada / modificada / versión personalizada guardada
+        juce::String badge = proposals.getActiveCandidate() == c ? (proposals.isModified() ? theme::ui ("APLICADA · MODIFICADA") : theme::ui ("APLICADA"))
+                                                                  : theme::ui ("PERSONALIZADA");
+        g.setFont (theme::font (10.0f, true));
+        const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), badge) + 12.0f;
+        auto br = juce::Rectangle<float> ((float) r.getRight() - w - 10.0f, (float) r.getY() + 10.0f, w, 16.0f);
+        g.setColour (theme::violet.withAlpha (0.25f));
+        g.fillRoundedRectangle (br, 8.0f);
+        g.setColour (theme::text);
+        g.drawText (badge, br, juce::Justification::centred);
+    }
     g.setColour (theme::textDim);
     g.setFont (theme::font (12.0f));
     g.drawFittedText (U (cand.tagline), in.removeFromTop (16), juce::Justification::topLeft, 1, 0.9f);
@@ -183,14 +215,18 @@ void ProposalPanel::paintCard (juce::Graphics& g, juce::Rectangle<int> r, int sl
     g.drawFittedText (U (cand.description), in.removeFromTop (32), juce::Justification::topLeft, 2, 0.9f);
     in.removeFromTop (4);
 
-    // Miniatura de la curva
-    auto thumb = in.removeFromRight (juce::jmin (150, in.getWidth() / 2)).toFloat();
-    in.removeFromRight (8);
-    g.setColour (theme::background.withAlpha (0.6f));
-    g.fillRoundedRectangle (thumb, 4.0f);
-    g.setColour (theme::grid);
-    g.drawHorizontalLine ((int) thumb.getCentreY(), thumb.getX(), thumb.getRight());
-    if (! set.freqs.empty())
+    // Miniatura de la curva (se omite si la tarjeta es estrecha: las puntuaciones tienen prioridad)
+    const bool showThumb = r.getWidth() >= 380;
+    auto thumb = showThumb ? in.removeFromRight (juce::jmin (150, in.getWidth() / 2)).toFloat() : juce::Rectangle<float>();
+    if (showThumb) in.removeFromRight (8);
+    if (showThumb)
+    {
+        g.setColour (theme::background.withAlpha (0.6f));
+        g.fillRoundedRectangle (thumb, 4.0f);
+        g.setColour (theme::grid);
+        g.drawHorizontalLine ((int) thumb.getCentreY(), thumb.getX(), thumb.getRight());
+    }
+    if (showThumb && ! set.freqs.empty())
     {
         juce::Path p;
         const double l0 = std::log (20.0), l1 = std::log (20000.0);

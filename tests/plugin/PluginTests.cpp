@@ -611,7 +611,309 @@ void testProposals()
                  q.getProposals().getSet() != nullptr ? "sí" : "NO");
 }
 
-int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, bool simple = false)
+// ============================ Fase 4 ============================
+void testLegacySession()
+{
+    // Sesión guardada con la versión de la Fase 3 (fichero real generado antes de los cambios)
+    juce::MemoryBlock mb;
+    const juce::File f (PRISM_TEST_DATA_DIR "/state_phase3.bin");
+    EXPECT (f.loadFileAsData (mb));
+    PrismQAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (100);
+    const auto b = readBands (p);
+    EXPECT (b[0].enabled && b[0].type == FilterType::LowCut && std::abs (b[0].freqHz - 45.0) < 0.1 && b[0].slope == 2);
+    EXPECT (b[1].enabled && b[1].type == FilterType::Bell && std::abs (b[1].gainDb + 3.5) < 0.01 && std::abs (b[1].q - 1.6) < 0.01);
+    EXPECT (b[2].enabled && b[2].type == FilterType::HighShelf && b[2].placement == Placement::Mid);
+    EXPECT (b[5].enabled && b[5].type == FilterType::Notch);
+    int active = 0;
+    for (int i = 0; i < kMaxBands; ++i) active += p.getState().getRawParameterValue (params::bandId (i, "active"))->load() > 0.5f ? 1 : 0;
+    EXPECT (active == kMaxBands); // el parámetro nuevo toma su valor por defecto
+    EXPECT (std::abs (p.getState().getRawParameterValue (params::kIntensity)->load() - 80.0f) < 0.01f);
+    EXPECT (std::abs (p.getState().getRawParameterValue (params::kOutGain)->load() + 1.5f) < 0.01f);
+    EXPECT (p.getAnalysis().getSummary() != nullptr);
+    EXPECT (p.getProposals().waitForGeneration (10000));
+    pump (50);
+    EXPECT (p.getProposals().getSet() != nullptr);
+    for (int i = 0; i < kMaxBands; ++i) EXPECT (! p.getProposals().isLocked (i));
+    long allocs = 0;
+    feed (p, pinkWithResonance (48000.0, 2.0, 9), {}, 512, allocs);
+    EXPECT (allocs == 0);
+    std::printf ("    · Sesión de la Fase 3: 4 bandas, intensidad 80 %%, salida −1,5 dB, análisis y propuestas restaurados\n");
+}
+
+void testGraphDragIsOneUndoStep()
+{
+    // Interacción real con el gráfico: un arrastre con 120 movimientos = una sola acción de deshacer
+    PrismQAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    setBand (p, 0, FilterType::Bell, 1000.0f, 0.0f, 1.0f);
+    pump (300);
+    p.getUndoManager().clearUndoHistory();
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    ed->setSize (1240, 800);
+    prism::EqGraph* graph = nullptr;
+    for (auto* c : ed->getChildren()) if (auto* g = dynamic_cast<prism::EqGraph*> (c)) graph = g;
+    EXPECT (graph != nullptr);
+    if (! graph) return;
+    pump (100);
+    auto src = juce::Desktop::getInstance().getMainMouseSource();
+    const auto start = graph->getNodePosition (0);
+    auto ev = [&] (juce::Point<float> pos, juce::ModifierKeys mods, bool dragged)
+    {
+        return juce::MouseEvent (src, pos, mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, graph, graph, juce::Time::getCurrentTime(),
+                                 start, juce::Time::getCurrentTime(), 1, dragged);
+    };
+    const auto left = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+    graph->mouseDown (ev (start, left, false));
+    for (int i = 1; i <= 120; ++i)
+    {
+        graph->mouseDrag (ev (start + juce::Point<float> ((float) i, (float) -i * 0.5f), left, true));
+        if (i % 10 == 0) pump (25); // el host y el APVTS siguen funcionando durante el arrastre
+    }
+    graph->mouseUp (ev (start + juce::Point<float> (120.0f, -60.0f), {}, true));
+    pump (300);
+    const auto moved = readBands (p)[0];
+    metric ("Frecuencia tras el arrastre", moved.freqHz, "Hz");
+    metric ("Ganancia tras el arrastre", moved.gainDb, "dB");
+    EXPECT (moved.freqHz > 1300.0 && moved.gainDb > 2.0);
+    const int steps = p.getUndoManager().getUndoDescriptions().size();
+    metric ("Acciones de deshacer registradas por el arrastre", steps, "");
+    EXPECT (steps == 1);
+    p.getUndoManager().undo();
+    pump (300);
+    const auto back = readBands (p)[0];
+    EXPECT (std::abs (back.freqHz - 1000.0) < 0.5 && std::abs (back.gainDb) < 0.01);
+
+    // Ctrl + arrastre: solo ganancia; Shift: ajuste fino (×0,2)
+    const auto ctrl = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::commandModifier);
+    const auto s2 = graph->getNodePosition (0);
+    graph->mouseDown (ev (s2, ctrl, false));
+    graph->mouseDrag (ev (s2 + juce::Point<float> (200.0f, -40.0f), ctrl, true));
+    graph->mouseUp (ev (s2 + juce::Point<float> (200.0f, -40.0f), {}, true));
+    pump (100);
+    EXPECT (std::abs (readBands (p)[0].freqHz - 1000.0) < 0.5 && readBands (p)[0].gainDb > 1.0);
+
+    // Selección múltiple: dos bandas se mueven juntas y en una sola acción
+    setBand (p, 1, FilterType::Bell, 300.0f, -2.0f, 1.0f);
+    pump (300);
+    p.getUndoManager().clearUndoHistory();
+    const auto shift = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
+    const auto n0 = graph->getNodePosition (0), n1 = graph->getNodePosition (1);
+    graph->mouseDown (ev (n0, left, false));
+    graph->mouseUp (ev (n0, {}, false));
+    graph->mouseDown (ev (n1, shift, false));
+    graph->mouseUp (ev (n1, {}, false));
+    EXPECT (graph->isBandSelected (0) && graph->isBandSelected (1));
+    const float g0 = (float) readBands (p)[0].gainDb, g1 = (float) readBands (p)[1].gainDb;
+    graph->mouseDown (ev (n1, left, false));
+    graph->mouseDrag (ev (n1 + juce::Point<float> (0.0f, -30.0f), left, true));
+    graph->mouseUp (ev (n1 + juce::Point<float> (0.0f, -30.0f), {}, true));
+    pump (300);
+    const double d0 = readBands (p)[0].gainDb - g0, d1 = readBands (p)[1].gainDb - g1;
+    metric ("Selección múltiple: cambio de ganancia banda 1 / banda 2", d0, "dB");
+    EXPECT (d0 > 0.5 && std::abs (d0 - d1) < 0.05);
+    EXPECT (p.getUndoManager().getUndoDescriptions().size() == 1);
+
+    // Rueda: una ráfaga = una acción
+    p.getUndoManager().clearUndoHistory();
+    juce::MouseWheelDetails w { 0.0f, 0.1f, false, false, false };
+    for (int i = 0; i < 6; ++i) graph->mouseWheelMove (ev (graph->getNodePosition (0), {}, false), w);
+    pump (300);
+    EXPECT (p.getUndoManager().getUndoDescriptions().size() == 1);
+    ed.reset();
+}
+
+void testLocksAndCustomisation()
+{
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 512);
+    auto& props = p.getProposals();
+    // El usuario fija un realce de 3 kHz en la banda 6 y lo bloquea antes de analizar
+    setBand (p, 5, FilterType::Bell, 3000.0f, 4.0f, 1.0f);
+    props.setLocked (5, true);
+    long allocs = 0;
+    p.getAnalysis().startListening();
+    feed (p, pinkWithResonance (fs, 22.0, 4), {}, 512, allocs);
+    EXPECT (waitForAnalysis (p, 60000));
+    p.getAnalysis().setOverride (prism::analysis::Instrument::FemaleVocal);
+    EXPECT (props.waitForGeneration (10000));
+    pump (100);
+    EXPECT (props.getSet() != nullptr);
+    if (! props.getSet()) return;
+
+    // Aplicar A: la banda bloqueada no cambia
+    props.apply (1);
+    pump (200);
+    auto b = readBands (p);
+    EXPECT (b[5].enabled && std::abs (b[5].gainDb - 4.0) < 0.01 && std::abs (b[5].freqHz - 3000.0) < 0.5);
+    EXPECT (props.getActiveCandidate() == 0 && ! props.isModified());
+
+    // Personalizar A, cambiar a B y volver a A: la versión personalizada se conserva
+    int edited = -1;
+    for (int i = 0; i < kMaxBands && edited < 0; ++i) if (b[(size_t) i].enabled && i != 5 && typeHasGain (b[(size_t) i].type)) edited = i;
+    if (edited < 0) { setBand (p, 10, FilterType::Bell, 800.0f, 0.0f, 1.0f); edited = 10; }
+    p.getUndoManager().beginNewTransaction ("edit");
+    setParam (p, params::bandId (edited, "gain"), (float) b[(size_t) edited].gainDb + 2.5f);
+    pump (100);
+    EXPECT (props.isModified() && props.isBandModified (edited));
+    const auto customised = readBands (p);
+    props.apply (2);
+    pump (100);
+    EXPECT (props.getActiveCandidate() == 1 && props.hasCustomVersion (0));
+    props.apply (1);
+    pump (100);
+    EXPECT (std::abs (readBands (p)[(size_t) edited].gainDb - customised[(size_t) edited].gainDb) < 0.02);
+    EXPECT (props.isModified());
+    std::printf ("    · Versión personalizada de A conservada al pasar por B: %s\n", props.isModified() ? "sí" : "NO");
+
+    // Comparar tu versión con el original a igual sonoridad
+    const auto test = pinkWithResonance (fs, 10.0, 31);
+    long la = 0;
+    props.listen (prism::CompareSlots::kOriginal);
+    settle (p, 512);
+    const double ref = outputLufs (p, test, fs, la);
+    props.listen (prism::CompareSlots::kCurrent);
+    settle (p, 512);
+    const double yours = outputLufs (p, test, fs, la);
+    metric ("Tu versión frente al Original (igual sonoridad)", yours - ref, "LU");
+    EXPECT (std::abs (yours - ref) < 0.5);
+    EXPECT (la == 0);
+    props.listen (prism::CompareSlots::kOff);
+
+    // Restaurar una banda y toda la propuesta (deshacibles)
+    props.restoreBand (edited);
+    pump (100);
+    EXPECT (! props.isBandModified (edited));
+    p.getUndoManager().undo();
+    pump (300);
+    EXPECT (props.isBandModified (edited));
+    props.restoreAll();
+    pump (100);
+    EXPECT (! props.isModified() && ! props.hasCustomVersion (0));
+
+    // Persistencia: bloqueo, propuesta aplicada (referencia) y versión personalizada
+    p.getUndoManager().beginNewTransaction ("edit2");
+    setParam (p, params::bandId (edited, "gain"), (float) customised[(size_t) edited].gainDb);
+    setParam (p, params::bandId (edited, "on"), 1.0f);
+    pump (100);
+    EXPECT (props.isModified());
+    props.apply (3); // guarda la personalización de A
+    pump (100);
+    EXPECT (props.hasCustomVersion (0));
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    PrismQAudioProcessor q;
+    q.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (100);
+    EXPECT (q.getProposals().isLocked (5));
+    EXPECT (q.getProposals().getActiveCandidate() == 2 && q.getProposals().getAppliedOriginal().has_value());
+    EXPECT (q.getProposals().hasCustomVersion (0));
+    std::printf ("    · Bloqueos, propuesta aplicada y versiones personalizadas restaurados del proyecto\n");
+}
+
+void testAudition()
+{
+    for (double fs : { 44100.0, 96000.0 })
+    {
+        PrismQAudioProcessor p;
+        p.prepareToPlay (fs, 256);
+        setBand (p, 0, FilterType::Bell, 1000.0f, 6.0f, 2.0f);
+        settle (p, 256);
+        auto level = [&] (double freq)
+        {
+            p.setAuditionBand (0);
+            settle (p, 256);
+            const double g = sineGainDb (p, fs, freq, 256);
+            p.setAuditionBand (-1);
+            settle (p, 256);
+            return g;
+        };
+        const double atBand = level (1000.0), below = level (100.0), above = level (10000.0);
+        const double normal = sineGainDb (p, fs, 1000.0, 256);
+        std::printf ("    · %.0f Hz: banda +6 dB @1 kHz; solo → 1 kHz %+.2f dB (sin solo %+.2f dB), 100 Hz %+.1f dB, 10 kHz %+.1f dB\n",
+                     fs, atBand, normal, below, above);
+        // El solo no sube el volumen por encima de lo que ya suena y aísla la región
+        EXPECT (atBand <= normal + 0.05);
+        EXPECT (below < -20.0 && above < -20.0);
+    }
+    // Activar y desactivar el solo con una sinusoide sonando: sin saltos (derivada máxima acotada)
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 128);
+    setBand (p, 0, FilterType::Bell, 2000.0f, 3.0f, 1.0f);
+    settle (p, 128);
+    juce::AudioBuffer<float> buf (2, 128);
+    juce::MidiBuffer midi;
+    double prev = 0, maxStep = 0, ref = 0;
+    long allocs = 0;
+    for (int blk = 0; blk < 400; ++blk)
+    {
+        if (blk == 100) p.setAuditionBand (0);
+        if (blk == 250) p.setAuditionBand (-1);
+        for (int i = 0; i < 128; ++i)
+        {
+            const float s = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 300.0 * (blk * 128 + i) / fs);
+            buf.setSample (0, i, s);
+            buf.setSample (1, i, s);
+        }
+        gAllocs = 0; gTrack = true;
+        p.processBlock (buf, midi);
+        gTrack = false; allocs += gAllocs.load();
+        for (int i = 0; i < 128; ++i)
+        {
+            const double y = buf.getSample (0, i);
+            const double step = std::abs (y - prev);
+            if (blk < 90) ref = std::max (ref, step); // pendiente máxima de la sinusoide sola
+            else maxStep = std::max (maxStep, step);
+            prev = y;
+        }
+    }
+    metric ("Pendiente máxima al activar/desactivar el solo / pendiente de la señal", maxStep / ref, "");
+    EXPECT (maxStep <= ref * 1.05);
+    metric ("Asignaciones en processBlock con el solo", (double) allocs, "");
+    EXPECT (allocs == 0);
+}
+
+void testAutoGainOnSignal()
+{
+    // Auto gain con análisis: la sonoridad medida no cambia al añadir un realce fuerte
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 512);
+    long allocs = 0;
+    p.getAnalysis().startListening();
+    feed (p, pinkWithResonance (fs, 22.0, 5), {}, 512, allocs);
+    EXPECT (waitForAnalysis (p, 60000));
+    EXPECT (p.getProposals().waitForGeneration (10000));
+    pump (100);
+    const auto test = pinkWithResonance (fs, 10.0, 41);
+    long a = 0;
+    settle (p, 512);
+    const double before = outputLufs (p, test, fs, a);
+    setBand (p, 0, FilterType::Bell, 2500.0f, 6.0f, 0.8f);
+    setBand (p, 1, FilterType::LowShelf, 120.0f, -4.0f, 0.7071f);
+    setParam (p, params::kAutoGain, 1.0f);
+    settle (p, 512);
+    const double after = outputLufs (p, test, fs, a);
+    metric ("Auto gain (espectro analizado): sonoridad con la curva − sin ella", after - before, "LU");
+    EXPECT (std::abs (after - before) < 0.5);
+}
+
+void testBandPassInPlugin()
+{
+    PrismQAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    setBand (p, 0, FilterType::BandPass, 2000.0f, 0.0f, 2.0f);
+    settle (p, 512);
+    const double at = sineGainDb (p, 48000.0, 2000.0, 512), off = sineGainDb (p, 48000.0, 200.0, 512);
+    std::printf ("    · Band Pass 2 kHz Q 2: %+.2f dB en 2 kHz, %+.1f dB en 200 Hz\n", at, off);
+    EXPECT (std::abs (at) < 0.1 && off < -18.0);
+}
+
+int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, bool simple = false, juce::String variant = {})
 {
     PrismQAudioProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -645,6 +947,23 @@ int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, b
             if (simple) p.getState().state.setProperty ("uiSimple", true, nullptr);
         }
     }
+    if (variant == "custom" && p.getProposals().getSet())
+    {
+        // Propuesta B aplicada y personalizada: una banda movida y otra bloqueada
+        p.getProposals().apply (2);
+        pump (100);
+        const auto b = readBands (p);
+        for (int i = 0; i < kMaxBands; ++i)
+            if (b[(size_t) i].enabled && typeHasGain (b[(size_t) i].type))
+            {
+                setParam (p, params::bandId (i, "gain"), (float) b[(size_t) i].gainDb + 3.0f);
+                setParam (p, params::bandId (i, "freq"), (float) b[(size_t) i].freqHz * 1.4f);
+                break;
+            }
+        for (int i = 0; i < kMaxBands; ++i)
+            if (b[(size_t) i].enabled && b[(size_t) i].type == FilterType::LowCut) { p.getProposals().setLocked (i, true); break; }
+        pump (300);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     if (listenSlot >= 0) p.getProposals().listen (listenSlot);
     // Ruido rosado aproximado (filtro de Paul Kellet) para poblar el analizador
@@ -671,9 +990,16 @@ int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, b
         for (auto* child : ed->getChildren())
             if (auto* graph = dynamic_cast<prism::EqGraph*> (child))
                 graph->setSelectedBand (2);
+    if (variant == "custom")
+        for (auto* child : ed->getChildren())
+            if (auto* graph = dynamic_cast<prism::EqGraph*> (child))
+                for (int i = 0; i < kMaxBands; ++i)
+                    if (p.getProposals().isBandModified (i)) { graph->setSelectedBand (i); break; }
     pump (200);
-    ed->setSize (1240, 800);
-    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
+    const bool small = variant == "small";
+    ed->setSize (small ? 1000 : 1240, small ? 680 : 800);
+    pump (100);
+    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, variant == "scale2" ? 2.0f : 1.5f);
     juce::PNGImageFormat png;
     out.deleteFile();
     juce::FileOutputStream os (out);
@@ -715,7 +1041,8 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && juce::String (argv[1]) == "render")
         return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : nullptr,
-                         argc > 4 ? juce::String (argv[4]).getIntValue() : -1, argc > 5 && juce::String (argv[5]) == "simple");
+                         argc > 4 ? juce::String (argv[4]).getIntValue() : -1, argc > 5 && juce::String (argv[5]) == "simple",
+                         argc > 5 ? juce::String (argv[5]) : juce::String());
 
     struct T { const char* name; void (*fn)(); };
     const T tests[] = {
@@ -729,6 +1056,12 @@ int main (int argc, char** argv)
         { "LongSession_NoAllocations", testNoAllocationsAndLongSession },
         { "Analysis_RecordAnalyzeRestore", testAnalyzeFlow },
         { "Proposals_CompareApplyUndoBlind", testProposals },
+        { "Phase4_LegacySessionPhase3", testLegacySession },
+        { "Phase4_GraphDragUndo", testGraphDragIsOneUndoStep },
+        { "Phase4_LocksAndCustomisation", testLocksAndCustomisation },
+        { "Phase4_BandSolo", testAudition },
+        { "Phase4_AutoGainOnSignal", testAutoGainOnSignal },
+        { "Phase4_BandPass", testBandPassInPlugin },
     };
     for (auto& t : tests)
     {

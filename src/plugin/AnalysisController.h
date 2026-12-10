@@ -59,7 +59,7 @@ public:
     /** Se llama en el hilo de mensajes cuando cambia la fase o el resumen. */
     std::function<void()> onChange;
     /** Se llama (en cualquier hilo) cada vez que cambia el resumen: análisis nuevo, corrección o restauración. */
-    std::function<void (std::shared_ptr<const AnalysisSummary>)> onSummaryChanged;
+    std::function<void (std::shared_ptr<const AnalysisSummary>, bool restoredFromProject)> onSummaryChanged;
 
     /** Para pruebas: espera a que termine un análisis en curso. */
     std::shared_ptr<const analysis::AnalysisResult> getLastResult() const;

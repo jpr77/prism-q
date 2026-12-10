@@ -29,6 +29,11 @@ struct SuggestInput
     std::vector<Finding> findings;
     double percussiveRatio = 0.0;
     double medianF0 = 0.0;
+    double confidence = 1.0; // confianza de la clasificación (1 = corregida a mano)
+    // Fase 4: bandas bloqueadas por el usuario. Se respetan: el optimizador cuenta con su respuesta, no
+    // corrige en la zona donde actúan (no las contrarresta) y las propuestas usan solo las bandas libres.
+    std::vector<BandParams> lockedBands;
+    int maxBands = kMaxBands; // bandas libres disponibles para las propuestas
 };
 
 struct CandidateScores // 0..1, mayor es mejor

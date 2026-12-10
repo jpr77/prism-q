@@ -19,6 +19,7 @@ class CompareSlots
 public:
     static constexpr int kOff = -1;
     static constexpr int kOriginal = 0; // 1..3 = propuestas A..C
+    static constexpr int kCurrent = 4;  // las bandas actuales (personalizadas), también a igual sonoridad
 
     /** Hilo de propuestas (único escritor de curvas). */
     void load (const std::array<BandArray, 3>& candidates) noexcept
@@ -39,12 +40,12 @@ public:
 
     void setMatchGainDb (int selection, float db) noexcept
     {
-        if (selection >= 0 && selection <= 3) match[(size_t) selection].store (db, std::memory_order_relaxed);
+        if (selection >= 0 && selection <= 4) match[(size_t) selection].store (db, std::memory_order_relaxed);
     }
 
     int selection() const noexcept { return selectionOf (state.load (std::memory_order_acquire)); }
 
-    /** Cualquier hilo (wait-free). Copia la curva si la selección es una propuesta. */
+    /** Cualquier hilo (wait-free). Copia la curva si la selección es una propuesta (con kCurrent no toca 'bands'). */
     int read (BandArray& bands, float& matchGainDb) const noexcept
     {
         const int s = state.load (std::memory_order_acquire);
@@ -61,7 +62,7 @@ private:
     static int selectionOf (int s) noexcept { return (s & 0xff) - 1; }
 
     std::array<std::array<BandArray, 3>, 2> banks {};
-    std::array<std::atomic<float>, 4> match {};
+    std::array<std::atomic<float>, 5> match {};
     std::atomic<int> state { pack (0, kOff) };
 };
 

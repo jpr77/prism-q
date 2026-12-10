@@ -141,3 +141,36 @@ se usaron para ajustar los pesos, así que no sirven como evaluación.
 | pluginval nivel 10 (Linux, sin pruebas de interfaz) | **SUCCESS** |
 
 No verificado: escucha humana de las propuestas, uso con ratón en Windows y en DAWs reales.
+
+# Fase 4 — Control manual
+
+Cifras de la ejecución real del 10-12-2026 (Linux).
+
+## Filtros
+| Prueba | Resultado |
+|---|---|
+| Band Pass frente a biquads RBJ independientes (6 frecuencias de muestreo, 5 frecuencias, 4 Q) | incluido en la máx. diferencia global < 1e-6 dB |
+| Validación con SciPy (`bilinear_zpk`), ahora con Band Pass | 279 casos, magnitud 1,4e-6 dB, fase 5,6e-9 rad |
+| Band Pass: ganancia en fc / máximo en todo el espectro | 0 dB exactos / ≤ 0 dB |
+| Estabilidad: 7 tipos × 6 frecuencias de muestreo × f (10 Hz, 20 Hz, 0,45·fs, 30 kHz) × Q (0,025, 0,707, 40) × ±30 dB al 150 % | 1008 casos, todos finitos; pico ≤ 8,7 × la ganancia analítica máxima (ruido filtrado con Q 40) |
+| Intensidad 150 %: campana de 6 dB / 18 dB | 7,5 dB / 20,25 dB (continua en 100 %) |
+
+## Plugin
+| Prueba | Resultado |
+|---|---|
+| Sesión real guardada con la Fase 3 | 4 bandas, intensidad 80 %, salida −1,5 dB, análisis y propuestas restaurados; parámetro nuevo "active" por defecto |
+| Arrastre de un nodo con 120 movimientos (eventos de ratón sobre el gráfico real) | **1** acción de deshacer; deshacer devuelve 1000 Hz / 0 dB |
+| Ctrl + arrastre | solo cambia la ganancia |
+| Selección múltiple (Shift + clic) y arrastre | las dos bandas +2,5 dB, una acción |
+| Ráfaga de 6 eventos de rueda | 1 acción |
+| Bloqueo + análisis + aplicar | la banda bloqueada no cambia |
+| Personalizar A → aplicar B → volver a A | versión personalizada recuperada |
+| "Tu versión" frente al Original | −0,03 LU (igual sonoridad) |
+| Restaurar banda / deshacer / restaurar todo | correcto |
+| Persistencia de bloqueos, propuesta aplicada y versiones personalizadas | correcto |
+| Band Solo (44,1 y 96 kHz), banda +6 dB @1 kHz Q 2 | en 1 kHz igual que sin solo (+6,00 dB); 100 Hz −25,9 dB; 10 kHz −26 a −28 dB |
+| Activar/desactivar el solo con una sinusoide sonando | pendiente máxima 0,85 × la de la señal (sin saltos) |
+| Asignaciones en processBlock con el solo | 0 |
+| Auto gain con espectro analizado (campana +6 dB y shelf −4 dB) | sonoridad −0,02 LU respecto a sin curva |
+| Band Pass 2 kHz Q 2 en el plugin | 0,00 dB en 2 kHz; −26 dB en 200 Hz |
+| Interfaz a 1000×680 (mínimo) y 1240×800 | revisada en capturas; sin solapes tras ajustar la cabecera |

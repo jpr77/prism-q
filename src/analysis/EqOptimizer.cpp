@@ -121,9 +121,11 @@ namespace
             double prev2 = 0, prev1 = 0;
             for (size_t i = 0; i < n; ++i)
             {
-                const double c = others[i] + (r ? (*r)[i] : 0.0);
-                const double d = c - pr.targetDb[i];
+                const double total = others[i] + (r ? (*r)[i] : 0.0);
+                const double d = total - pr.targetDb[i];
                 err += pr.fitWeight[i] * d * d;
+                // Las penalizaciones se aplican a la corrección propia, no a lo que fijó el usuario
+                const double c = pr.userDb.empty() ? total : total - pr.userDb[i];
                 if (! pr.timbreWeight.empty()) timbre += pr.timbreWeight[i] * c * c;
                 if (! pr.boostCeilingDb.empty()) { const double o = std::max (0.0, c - pr.boostCeilingDb[i]); ceil += o * o; }
                 if (i >= 2) cx += std::abs (c - 2.0 * prev1 + prev2);

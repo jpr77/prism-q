@@ -211,3 +211,38 @@ TEST (Candidates_LoudnessEstimate)
     CHECK_NEAR (half, 3.0, 0.05);
     CHECK_LT (std::abs (away), 0.3);
 }
+
+TEST (Candidates_RespectLockedBands)
+{
+    // Voz con dureza en 2–5 kHz: sin bloqueo, las propuestas recortan ahí. Si el usuario bloquea un realce
+    // en 3 kHz, las propuestas no deben contrarrestarlo con sus propias bandas.
+    auto in = vocalInput();
+    in.findings.push_back ({ FindingType::Harshness, 0.8, 2000, 5000, 6.0, "" });
+    const auto free = generateCandidates (in);
+    BandParams lockedBoost = band (FilterType::Bell, 3000, 4.0, 1.0);
+    in.lockedBands = { lockedBoost };
+    in.maxBands = kMaxBands - 1;
+    const auto locked = generateCandidates (in);
+    const auto at = [] (const CandidateSet& s, size_t k, double fq)
+    {
+        size_t best = 0;
+        for (size_t i = 0; i < s.freqs.size(); ++i)
+            if (std::abs (std::log (s.freqs[i] / fq)) < std::abs (std::log (s.freqs[best] / fq))) best = i;
+        return s.candidates[k].curveDb[best];
+    };
+    for (size_t k = 0; k < 3; ++k)
+    {
+        // curveDb incluye la banda bloqueada: lo que se oye es su realce casi intacto
+        std::vector<BandParams> own (locked.candidates[k].bands.begin(), locked.candidates[k].bands.begin() + locked.candidates[k].numBands);
+        const auto ownDb = responseDb (own, std::vector<double> { 3000.0 }, 48000.0);
+        prismtest::metric (("Propuesta " + locked.candidates[k].key + ": su corrección en 3 kHz sin bloqueo").c_str(), at (free, k, 3000), "dB");
+        prismtest::metric (("Propuesta " + locked.candidates[k].key + ": su corrección en 3 kHz con realce bloqueado").c_str(), ownDb[0], "dB");
+        CHECK (ownDb[0] > -1.0);                         // no anula la decisión del usuario
+        CHECK_LT (std::abs (at (locked, k, 3000) - 4.0), 1.5); // lo que se oye conserva el realce
+        CHECK (locked.candidates[k].numBands <= kMaxBands - 1);
+    }
+    // Sin bandas libres, las propuestas quedan vacías en vez de pisar las bloqueadas
+    in.maxBands = 0;
+    const auto none = generateCandidates (in);
+    for (const auto& c : none.candidates) CHECK (c.numBands == 0);
+}

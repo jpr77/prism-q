@@ -20,7 +20,7 @@ juce::String bandId (int band, const char* field)
     return "b" + juce::String (band + 1).paddedLeft ('0', 2) + "_" + field;
 }
 
-juce::StringArray filterTypeNames() { return { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" }; }
+juce::StringArray filterTypeNames() { return { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch", "Band Pass" }; }
 
 juce::StringArray slopeNames()
 {
@@ -78,6 +78,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                                     [] (float x, int) { return juce::String (x, x < 10.0f ? 2 : 1); })));
         group->addChild (std::make_unique<APC> (juce::ParameterID { bandId (b, "slope"), v }, n + "Slope", slopeNames(), 1));
         group->addChild (std::make_unique<APC> (juce::ParameterID { bandId (b, "place"), v }, n + "Placement", placementNames(), 0));
+        // Fase 4: "on" indica que la banda existe; "active" permite desactivarla sin perder sus ajustes.
+        group->addChild (makeSwitch (bandId (b, "active"), 2, n + "Active", true));
         layout.add (std::move (group));
     }
 
@@ -106,7 +108,8 @@ Snapshotter::Snapshotter (juce::AudioProcessorValueTreeState& s)
         p.q = s.getRawParameterValue (bandId (b, "q"));
         p.slope = s.getRawParameterValue (bandId (b, "slope"));
         p.place = s.getRawParameterValue (bandId (b, "place"));
-        jassert (p.on && p.type && p.freq && p.gain && p.q && p.slope && p.place);
+        p.active = s.getRawParameterValue (bandId (b, "active"));
+        jassert (p.on && p.type && p.freq && p.gain && p.q && p.slope && p.place && p.active);
     }
     outGain = s.getRawParameterValue (kOutGain);
     autoGainOn = s.getRawParameterValue (kAutoGain);
@@ -121,7 +124,7 @@ void Snapshotter::readBands (BandArray& out) const noexcept
     {
         const auto& p = bands[b];
         auto& o = out[b];
-        o.enabled = p.on->load() > 0.5f;
+        o.enabled = p.on->load() > 0.5f && p.active->load() > 0.5f;
         o.type = (FilterType) juce::jlimit (0, (int) FilterType::Count - 1, (int) p.type->load());
         o.freqHz = p.freq->load();
         o.gainDb = p.gain->load();
@@ -129,6 +132,16 @@ void Snapshotter::readBands (BandArray& out) const noexcept
         o.slope = juce::jlimit (0, kSlopeCount - 1, (int) p.slope->load());
         o.placement = (Placement) juce::jlimit (0, (int) Placement::Count - 1, (int) p.place->load());
     }
+}
+
+void Snapshotter::readAudition (int band, float& freqHz, float& q) const noexcept
+{
+    const auto& p = bands[(size_t) juce::jlimit (0, kMaxBands - 1, band)];
+    freqHz = p.freq->load();
+    const auto t = (FilterType) (int) p.type->load();
+    // Campanas, notch y paso banda: su propia Q (mín. 0,7 para no escuchar un tono puro).
+    // Shelves y cortes: región de ~1,5 oct alrededor de la frecuencia de esquina.
+    q = (t == FilterType::Bell || t == FilterType::Notch || t == FilterType::BandPass) ? juce::jlimit (0.7f, 12.0f, p.q->load()) : 0.9f;
 }
 
 } // namespace prism::params

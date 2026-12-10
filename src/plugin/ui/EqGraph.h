@@ -1,6 +1,7 @@
 // PRISM Q — Gráfico de ecualización interactivo con analizador espectral.
 #pragma once
 
+#include <bitset>
 #include <functional>
 
 #include "../PluginProcessor.h"
@@ -26,6 +27,7 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     int getSelectedBand() const noexcept { return selected; }
     void setSelectedBand (int b);
@@ -33,8 +35,19 @@ public:
 
     /** Muestra las tres propuestas superpuestas (pestaña PROPUESTAS o modo simple). */
     void setShowProposals (bool shouldShow) { showProposals = shouldShow; repaint(); }
-    /** En modo simple el gráfico solo muestra; no se editan bandas con el ratón. */
+    /** Si es false el gráfico solo muestra (no se usa hoy: ambos modos permiten editar). */
     void setEditable (bool shouldBeEditable) { editable = shouldBeEditable; }
+    /** Modo simple: solo arrastrar, rueda y crear/eliminar; sin menús avanzados ni selección múltiple. */
+    void setSimple (bool isSimple) { simple = isSimple; }
+    /** Curva de la propuesta aplicada, en discontinuo, como referencia mientras se personaliza. */
+    void setShowReference (bool shouldShow) { showReference = shouldShow; repaint(); }
+    bool getShowReference() const noexcept { return showReference; }
+    bool isBandSelected (int b) const noexcept { return b >= 0 && b < kMaxBands && multi[(size_t) b]; }
+    /** Abre el editor de valores exactos (frecuencia, ganancia, Q) de una banda. */
+    void showValueEditor (int band);
+    void deleteBands (const std::vector<int>& list);
+    /** Posición del nodo de una banda (también para pruebas de interacción). */
+    juce::Point<float> getNodePosition (int band) const { return nodePosition (band); }
 
 private:
     void timerCallback() override;
@@ -60,6 +73,9 @@ private:
     void drawNodes (juce::Graphics&);
     void drawAnalysisOverlay (juce::Graphics&);
     void drawProposals (juce::Graphics&);
+    void drawReference (juce::Graphics&);
+    std::vector<int> selectionList() const;
+    void beginTransaction (const juce::String& name);
 
     PrismQAudioProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
@@ -78,11 +94,20 @@ private:
     // Caché de curvas: solo se recalculan cuando cambian parámetros, tamaño o escala
     bool curvesDirty = true;
     double lastIntensity = -1.0;
+    std::array<bool, kMaxBands> lastActive {};
     float lastRange = 0.0f;
     juce::Path totalPath, bandPaths[kMaxBands];
 
     // Propuestas A/B/C superpuestas
-    bool showProposals = false, editable = true;
+    bool showProposals = false, editable = true, simple = false, showReference = true;
+    std::bitset<kMaxBands> multi;          // selección (la banda 'selected' es la principal)
+    std::array<bool, kMaxBands> active {}; // banda existente pero desactivada → false
+    struct DragStart { float freq = 0, gain = 0; };
+    std::array<DragStart, kMaxBands> dragStarts {};
+    bool dragGainOnly = false, auditioning = false;
+    juce::uint32 lastWheelMs = 0;
+    juce::Path referencePath;
+    juce::String referenceKey;
     std::shared_ptr<const analysis::CandidateSet> proposalSet;
     double proposalIntensity = -1.0;
     juce::Rectangle<float> proposalPlot;

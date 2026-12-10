@@ -27,6 +27,8 @@ struct FitProblem
     std::vector<double> timbreWeight; // dónde la señal concentra energía (0..1), para el daño tímbrico
     std::vector<double> fixedDb;      // respuesta de bandas fijas ya decididas (p. ej. pasa-altos); puede estar vacío
     std::vector<double> boostCeilingDb; // realce máximo admitido por frecuencia (penalización fuerte); puede estar vacío
+    std::vector<double> userDb;         // parte de fixedDb que decidió el usuario (bandas bloqueadas): no se
+                                        // penaliza como daño tímbrico, realce ni complejidad; puede estar vacío
 };
 
 struct OptimizerSettings

@@ -435,8 +435,17 @@ namespace
         for (double fr : cx.f)
             pr.boostCeilingDb.push_back (fr < boostFloor ? 0.0 : role.opt.maxBoostDb);
 
+        // Bandas bloqueadas: su respuesta forma parte de la curva y donde actúan no se corrige nada más
+        const auto lockedDb = responseDb (cx.in.lockedBands, cx.f, cx.in.sampleRate);
+        bool lockedHighPass = false;
+        for (const auto& b : cx.in.lockedBands)
+            lockedHighPass |= b.type == FT::LowCut && (b.placement == Placement::Stereo || b.placement == Placement::Mid);
+        for (size_t i = 0; i < pr.targetDb.size(); ++i)
+            if (std::abs (lockedDb[i]) > 0.5) pr.targetDb[i] = 0.0;
+
         std::vector<BandParams> fixed;
-        if (const double hp = cx.highPassFreq(); hp > 0)
+        int freeBands = std::max (0, cx.in.maxBands);
+        if (const double hp = cx.highPassFreq(); hp > 0 && ! lockedHighPass && freeBands > 0)
         {
             BandParams b;
             b.enabled = true;
@@ -445,15 +454,25 @@ namespace
             b.slope = role.hpSlope;
             b.q = 0.7071;
             fixed.push_back (b);
+            --freeBands;
         }
         pr.fixedDb = responseDb (fixed, cx.f, cx.in.sampleRate);
-        for (size_t i = 0; i < pr.targetDb.size(); ++i) pr.targetDb[i] += pr.fixedDb[i]; // el pasa-altos es intencionado
-
-        auto bands = fitBands (pr, role.opt, &rep);
+        if (! cx.in.lockedBands.empty()) pr.userDb = lockedDb;
+        for (size_t i = 0; i < pr.targetDb.size(); ++i)
+        {
+            pr.fixedDb[i] += lockedDb[i];
+            pr.targetDb[i] += pr.fixedDb[i]; // el pasa-altos y las bandas bloqueadas son intencionados
+        }
+        const bool wantsSideCut = k > 0 && cx.in.stereo
+                                  && std::any_of (cx.in.findings.begin(), cx.in.findings.end(),
+                                                  [] (const Finding& fd) { return fd.type == FindingType::NarrowStereo && fd.severity > 0.25; });
+        role.opt.maxBands = std::min (role.opt.maxBands, freeBands - (wantsSideCut ? 1 : 0));
+        auto bands = role.opt.maxBands > 0 ? fitBands (pr, role.opt, &rep) : std::vector<BandParams> {};
+        if (role.opt.maxBands <= 0) { rep = {}; }
         bands.insert (bands.begin(), fixed.begin(), fixed.end());
 
         // Graves con mucho Side: llevarlos a mono (solo B y C, solo estéreo)
-        if (k > 0 && cx.in.stereo)
+        if (wantsSideCut && freeBands > 0)
             for (const auto& fd : cx.in.findings)
                 if (fd.type == FindingType::NarrowStereo && fd.severity > 0.25)
                 {
@@ -476,8 +495,14 @@ namespace
         for (int i = 0; i < out.numBands; ++i) out.bands[(size_t) i] = bands[(size_t) i];
         out.fitRmsDb = rep.fitRmsDb;
         out.curveDb = responseDb (bands, cx.f, cx.in.sampleRate);
+        for (size_t i = 0; i < out.curveDb.size(); ++i) out.curveDb[i] += lockedDb[i]; // lo que se oirá, con lo bloqueado
         out.scores = score (cx, out.curveDb, rep, out.numBands);
-        out.loudnessChangeDb = estimateLoudnessChangeDb (cx.in, out.bands, 1.0);
+        {
+            BandArray all = out.bands;
+            int slot = out.numBands;
+            for (const auto& b : cx.in.lockedBands) if (slot < kMaxBands) all[(size_t) slot++] = b;
+            out.loudnessChangeDb = estimateLoudnessChangeDb (cx.in, all, 1.0);
+        }
     }
 } // namespace
 

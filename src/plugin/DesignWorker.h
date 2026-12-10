@@ -3,6 +3,9 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
+#include <mutex>
+#include <optional>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 
@@ -50,6 +53,11 @@ public:
     void stop();
 
     float getAutoGainDb() const noexcept { return autoGainDb.load(); }
+
+    /** Estimador del cambio de sonoridad sobre la señal analizada (Fase 4). Si devuelve un valor, el auto
+        gain lo usa en lugar de la estimación con ruido rosa. Se llama en el hilo de diseño. */
+    using LoudnessEstimator = std::function<std::optional<double> (const BandArray&, double intensity)>;
+    void setLoudnessEstimator (LoudnessEstimator e) { std::lock_guard<std::mutex> l (estimatorLock); estimator = std::move (e); }
     /** Para pruebas: número de diseños completados. */
     int getDesignCount() const noexcept { return designs.load(); }
 
@@ -66,6 +74,8 @@ private:
     std::atomic<float> autoGainDb { 0.0f };
     std::atomic<int> designs { 0 };
     int doneVersion = 0;
+    std::mutex estimatorLock;
+    LoudnessEstimator estimator;
 };
 
 } // namespace prism

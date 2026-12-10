@@ -14,17 +14,21 @@ PrismQAudioProcessor::PrismQAudioProcessor()
       engine (handoff)
 {
     for (int b = 0; b < kMaxBands; ++b)
-        for (auto* f : { "on", "type", "freq", "gain", "q", "slope", "place" })
+        for (auto* f : { "on", "type", "freq", "gain", "q", "slope", "place", "active" })
             state.addParameterListener (params::bandId (b, f), this);
     state.addParameterListener (params::kIntensity, this);
     state.addParameterListener (params::kPhaseMode, this);
     state.state.setProperty ("version", params::kStateVersion, nullptr);
-    analysis.onSummaryChanged = [this] (std::shared_ptr<const prism::AnalysisSummary> s) { proposals.regenerate (std::move (s)); };
+    analysis.onSummaryChanged = [this] (std::shared_ptr<const prism::AnalysisSummary> s, bool restored) { proposals.regenerate (std::move (s), ! restored); };
+    // Auto gain: si hay un análisis, se estima sobre el espectro real de la pista (no sobre ruido rosa)
+    worker.setLoudnessEstimator ([this] (const prism::BandArray& b, double intensity) { return proposals.loudnessChangeOnSignal (b, intensity); });
 }
 
 PrismQAudioProcessor::~PrismQAudioProcessor()
 {
     analysis.onSummaryChanged = nullptr;
+    worker.stop();
+    worker.setLoudnessEstimator ({});
     cancelPendingUpdate();
     worker.stop();
 }
@@ -75,6 +79,17 @@ void PrismQAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     controls.compare = listening != prism::CompareSlots::kOff;
     if (controls.compare)
         controls.original = listening == prism::CompareSlots::kOriginal;
+
+    // Escucha aislada de una banda (la banda puede estar desactivada: se escucha su región igualmente)
+    const int solo = auditionBand.load (std::memory_order_relaxed);
+    controls.audition = solo >= 0 && solo < prism::kMaxBands;
+    if (controls.audition)
+    {
+        float f = 1000.0f, q = 1.0f;
+        snapshot.readAudition (solo, f, q);
+        controls.auditionFreq = f;
+        controls.auditionQ = q;
+    }
 
     recorder.push (buffer); // entrada sin procesar, para el análisis (solo copia mientras se escucha)
 

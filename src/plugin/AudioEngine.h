@@ -7,6 +7,7 @@
 
 #include "DesignWorker.h"
 #include "core/FilterEngine.h"
+#include "core/Svf.h"
 
 namespace prism
 {
@@ -23,6 +24,9 @@ struct EngineControls
     bool original = false;
     bool compare = false;        // comparación A/B/C/Original: ganancia = compensación de sonoridad
     float compareGainDb = 0.0f;
+    // Escucha aislada de una banda (Band Solo): paso banda de ganancia ≤ 0 dB sobre la salida procesada
+    bool audition = false;
+    double auditionFreq = 1000.0, auditionQ = 1.0;
 };
 
 class AudioEngine
@@ -62,6 +66,15 @@ private:
 
     params::PhaseMode activeMode = params::PhaseMode::Minimum;
     double modeGain = 1.0, modeFadeStep = 0.0;
+
+    // Escucha aislada
+    void updateAudition (const EngineControls& c, int n) noexcept;
+    SectionCoeffs auditionCoeffs;
+    SectionState auditionState[2];
+    double auditionMix = 0.0, auditionStep = 0.0, auditionLogF = std::log (1000.0), auditionLogQ = 0.0;
+    bool auditionPrimed = false;
+    // Auto gain: objetivo suavizado aparte (τ ≈ 150 ms) para que editar la curva no produzca saltos de volumen
+    double autoGainDbSmoothed = 0.0;
 
     // Suavizados
     double outGainLin = 1.0, gainAlpha = 0.0;

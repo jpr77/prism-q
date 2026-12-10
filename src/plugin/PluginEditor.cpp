@@ -52,6 +52,9 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
     redoButton.setTooltip ("Rehacer (Ctrl+Shift+Z / Ctrl+Y)");
     addAndMakeVisible (undoButton);
     addAndMakeVisible (redoButton);
+    historyButton.setTooltip (theme::ui ("Historial de cambios: elige un punto para volver a él."));
+    historyButton.onClick = [this] { showHistory(); };
+    addAndMakeVisible (historyButton);
 
     phaseBox.addItemList ({ theme::ui ("Fase mínima"), "Fase lineal" }, 1);
     phaseBox.setTooltip (theme::ui ("Fase lineal: sin distorsión de fase, añade latencia (~85 ms a 48 kHz) y pre-ringing."));
@@ -77,6 +80,8 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
         addAndMakeVisible (*s);
     }
     intensity.setDoubleClickReturnValue (true, 100.0);
+    intensity.onDragStart = [this] { processor.getUndoManager().beginNewTransaction ("Intensidad"); };
+    output.onDragStart = [this] { processor.getUndoManager().beginNewTransaction ("Salida"); };
     output.setDoubleClickReturnValue (true, 0.0);
     intensityAtt = std::make_unique<SA> (state, params::kIntensity, intensity);
     outputAtt = std::make_unique<SA> (state, params::kOutGain, output);
@@ -136,13 +141,30 @@ void PrismQAudioProcessorEditor::setSimpleMode (bool simple)
     modeButton.setButtonText (simple ? "SIMPLE" : "AVANZADO");
     modeButton.setToggleState (simple, juce::dontSendNotification);
     for (juce::Component* c : { (juce::Component*) &tabAnalysis, (juce::Component*) &tabBand, (juce::Component*) &tabProposals,
-                                (juce::Component*) &phaseBox, (juce::Component*) &autoGainButton, (juce::Component*) &outputLabel,
-                                (juce::Component*) &output })
+                                (juce::Component*) &phaseBox, (juce::Component*) &outputLabel, (juce::Component*) &output,
+                                (juce::Component*) &historyButton })
         c->setVisible (! simple);
-    graph.setEditable (! simple);
-    if (simple) graph.setSelectedBand (-1);
+    // Modo simple: el gráfico sigue siendo editable para ajustes básicos (arrastrar, rueda, crear y eliminar)
+    graph.setSimple (simple);
     showTab (simple ? Tab::Proposals : currentTab);
     resized();
+}
+
+void PrismQAudioProcessorEditor::showHistory()
+{
+    auto& undo = processor.getUndoManager();
+    const auto undos = undo.getUndoDescriptions(); // la más reciente primero
+    const auto redos = undo.getRedoDescriptions();
+    juce::PopupMenu m;
+    if (undos.isEmpty() && redos.isEmpty())
+        m.addItem (theme::ui ("Sin cambios todavía"), false, false, [] {});
+    for (int i = redos.size() - 1; i >= 0; --i)
+        m.addItem (theme::ui ("↷ ") + redos[i], [this, i] { for (int k = 0; k <= i; ++k) processor.getUndoManager().redo(); });
+    if (! redos.isEmpty()) m.addSeparator();
+    m.addItem (theme::ui ("● Estado actual"), false, true, [] {});
+    for (int i = 0; i < undos.size() && i < 40; ++i)
+        m.addItem (theme::ui ("↶ ") + undos[i], [this, i] { for (int k = 0; k <= i; ++k) processor.getUndoManager().undo(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&historyButton));
 }
 
 void PrismQAudioProcessorEditor::proposalsChanged()
@@ -223,6 +245,11 @@ bool PrismQAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
     if (! mods.isAnyModifierKeyDown() && props.getSet() != nullptr)
     {
         const int code = k.getKeyCode();
+        if (code == '4' && props.getActiveCandidate() >= 0)
+        {
+            props.listen (props.getListening() == prism::CompareSlots::kCurrent ? prism::CompareSlots::kOff : prism::CompareSlots::kCurrent);
+            return true;
+        }
         if (code >= '0' && code <= '3')
         {
             const int slot = code - '0';
@@ -235,7 +262,7 @@ bool PrismQAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
             props.listen (prism::CompareSlots::kOff);
             return true;
         }
-        if (k == juce::KeyPress::returnKey && props.getListening() >= 1)
+        if (k == juce::KeyPress::returnKey && props.getListening() >= 1 && props.getListening() <= 3)
         {
             props.apply (props.getListening());
             return true;
@@ -268,21 +295,31 @@ void PrismQAudioProcessorEditor::resized()
     auto header = r.removeFromTop (64).reduced (18, 12);
     header.removeFromLeft (150); // logotipo
 
-    analyzeButton.setBounds (header.removeFromLeft (170));
-    header.removeFromLeft (8);
-    instrumentChip.setBounds (header.removeFromLeft (190));
-    undoButton.setBounds (header.removeFromLeft (64));
-    header.removeFromLeft (6);
-    redoButton.setBounds (header.removeFromLeft (64));
-    header.removeFromLeft (16);
-    phaseBox.setBounds (header.removeFromLeft (130).reduced (0, 2));
-    header.removeFromLeft (10);
-    autoGainButton.setBounds (header.removeFromLeft (100));
-    header.removeFromLeft (6);
-    originalButton.setBounds (header.removeFromLeft (96));
-    modeButton.setBounds (header.removeFromRight (96));
+    // Cabecera adaptable: anchos preferidos que se reducen proporcionalmente si la ventana es estrecha
+    // (tamaño mínimo 1000 px); el texto de estado solo ocupa lo que sobra.
+    const bool simpleMode = isSimpleMode();
+    struct Item { juce::Component* c; int w; int gapAfter; };
+    std::vector<Item> left {
+        { &analyzeButton, 170, 8 }, { &instrumentChip, 180, 0 }, { &undoButton, 64, 6 }, { &redoButton, 64, 6 } };
+    if (! simpleMode) left.push_back ({ &historyButton, 96, 16 });
+    else left.back().gapAfter = 16;
+    if (! simpleMode) left.push_back ({ &phaseBox, 130, 10 });
+    left.push_back ({ &autoGainButton, 100, 6 });
+    left.push_back ({ &originalButton, 96, 0 });
+    const int modeW = 96, statusMin = 120;
+    int needed = modeW + 8;
+    for (const auto& it : left) needed += it.w + it.gapAfter;
+    const float k = juce::jlimit (0.62f, 1.0f, (float) (header.getWidth() - statusMin) / (float) needed);
+    for (const auto& it : left)
+    {
+        auto area = header.removeFromLeft (juce::roundToInt (it.w * k));
+        it.c->setBounds (it.c == &phaseBox ? area.reduced (0, 2) : area);
+        header.removeFromLeft (juce::roundToInt (it.gapAfter * k));
+    }
+    modeButton.setBounds (header.removeFromRight (juce::roundToInt (modeW * k)));
     header.removeFromRight (8);
     statusLabel.setBounds (header.reduced (8, 0));
+    statusLabel.setVisible (header.getWidth() > 60);
 
     auto bottom = r.removeFromBottom (isSimpleMode() ? 256 : 270).reduced (14, 8);
     auto meters = bottom.removeFromRight (90);

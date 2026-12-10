@@ -44,8 +44,17 @@
 - El resumen guardado del análisis tiene resolución de 1/6 oct: al reabrir un proyecto, las propuestas se
   regeneran desde él y pueden diferir ligeramente de las calculadas justo después de analizar.
 
+## Control manual (Fase 4)
+- Una curva de automatización grabada en el host sobre el parámetro "Type" de una banda cambia de escala al
+  añadir Band Pass (6 → 7 opciones). Los proyectos guardados se restauran bien (guardan el valor real).
+- La escucha aislada de shelves y cortes usa una región fija de ~1,5 oct alrededor de la esquina.
+- El editor de valores exactos acepta Hz o "k" (p. ej. 2.5k); no acepta notas musicales.
+- La selección múltiple se hace con Shift + clic o Ctrl+A; no hay selección por rectángulo.
+- La interacción con ratón se probó con eventos sintéticos sobre el componente real y renderizando la
+  interfaz sin pantalla; no se ha probado a mano en Windows ni en un DAW.
+
 ## Funciones de fases posteriores (no simuladas)
-- EQ dinámica, compensación de sonoridad medida en tiempo real, comunicación entre instancias y referencias.
+- EQ dinámica, compensación de sonoridad medida en tiempo real, comunicación entre instancias, referencias y separación de fuentes.
 
 ## Plataforma
 - **El VST3 de Windows no se compiló en este entorno** (Linux sin MSVC). Se incluye un workflow de

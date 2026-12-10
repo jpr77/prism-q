@@ -7,10 +7,12 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 | 1 | Motor DSP (24 bandas, 6 tipos, pendientes, estéreo/L/R/Mid/Side, fase mínima y lineal, suavizado, auto gain por curva), interfaz con gráfico y analizador, Undo/Redo, VST3 | **Completa** (Linux; Windows vía CI) |
 | 2 | Captura + análisis en segundo plano: espectro multirresolución, BS.1770/LRA, YIN, transientes (HPSS), estéreo, ruido, ResonanceDetector (armónicos vs. resonancias), InstrumentClassifier (musicnn MTT_vgg nativo + reglas acústicas), panel de resultados y corrección manual | **Completa** (Linux; Windows vía CI) |
 | 3 | EQOptimizer multiobjetivo + CandidateGenerator (3 curvas independientes A/B/C, nombres por instrumento), comparación A/B/C/Original a igual sonoridad, ciego, aplicar con deshacer, modo Simple/Avanzado | **Completa** (Linux; Windows vía CI) |
-| 4 | DynamicEQ por banda, LoudnessMatcher basado en señal real, protección de transientes | Pendiente |
-| 5 | InstanceCommunication (memoria compartida entre instancias del mismo proceso), detección de conflictos, propuestas complementarias con autorización | Pendiente |
-| 6 | ReferenceAnalyzer (WAV/FLAC/MP3), separación de fuentes (Demucs vía ONNX, opcional y en segundo plano) | Pendiente |
-| 7 | Optimización (SIMD), pruebas auditivas ciegas, instalador Windows, firma | Pendiente |
+| 4 | Control manual profesional y experiencia híbrida: edición gráfica completa, Band Pass, activar/desactivar, selección múltiple, valores exactos, personalización de propuestas, bloqueo de bandas, Band Solo, deshacer por gesto, auto gain sobre la señal | **Completa** (Linux; Windows vía CI) |
+| 5 | Inteligencia musical y psicoacústica de las propuestas, banco de evaluación con audio real y comparación con la Fase 3 | En curso |
+| 6 | DynamicEQ por banda, compensación de sonoridad medida en tiempo real, protección de transientes | Pendiente |
+| 7 | Comunicación entre instancias, detección de conflictos, propuestas complementarias | Pendiente |
+| 8 | Referencias (WAV/FLAC/MP3), separación de fuentes opcional | Pendiente |
+| 9 | Optimización (SIMD), pruebas auditivas ciegas con usuarios, instalador Windows, firma | Pendiente |
 
 ## Fase 1 — criterios de salida
 - [x] Núcleo DSP sin JUCE con pruebas: respuesta en frecuencia vs. analítica, estabilidad,
@@ -35,4 +37,12 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 - [x] Tres propuestas con objetivos, límites y nombres propios por familia; distancia mínima entre ellas ≥ 0,8 dB en el caso de prueba; deterministas.
 - [x] Comparación A/B/C/Original a igual sonoridad medida con BS.1770 (peor diferencia 0,08 LU) y sin asignaciones en el hilo de audio.
 - [x] Aplicar como una sola acción deshacible; comparación a ciegas con voto guardado en el proyecto; modo Simple/Avanzado.
-- [ ] Prueba auditiva ciega con usuarios (Fase 7).
+- [ ] Prueba auditiva ciega con usuarios (Fase 9).
+
+## Fase 4 — criterios de salida
+- [x] Band Pass validado contra RBJ y SciPy; estabilidad en 1008 combinaciones extremas.
+- [x] Arrastre (una o varias bandas), rueda y valores escritos = una acción de deshacer cada uno (probado con eventos de ratón sobre el gráfico real).
+- [x] Sesión real de la Fase 3 abre sin pérdidas.
+- [x] Bloqueo, personalización conservada, restauración, "tu versión" a igual sonoridad, persistencia.
+- [x] Band Solo sin subida de nivel, sin saltos y sin asignaciones; auto gain sobre la señal analizada.
+- [x] pluginval nivel 10.

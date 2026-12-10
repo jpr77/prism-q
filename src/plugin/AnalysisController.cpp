@@ -174,7 +174,7 @@ void AnalysisController::finishAnalysis (std::shared_ptr<AnalysisResult> result)
         lastResult = result;
         summary = summarize (*result);
     }
-    if (onSummaryChanged) onSummaryChanged (getSummary());
+    if (onSummaryChanged) onSummaryChanged (getSummary(), false);
     phase = Phase::Done;
     message = juce::String::fromUTF8 ("Análisis completado en ") + juce::String (result->processingSec, 1) + " s.";
     notify();
@@ -203,7 +203,7 @@ void AnalysisController::setOverride (std::optional<Instrument> instrument)
             s->findings = detectFindings (*lastResult, s->effective());
         summary = s;
     }
-    if (onSummaryChanged) onSummaryChanged (getSummary());
+    if (onSummaryChanged) onSummaryChanged (getSummary(), false);
     notify();
 }
 
@@ -301,7 +301,7 @@ void AnalysisController::fromValueTree (const juce::ValueTree& v)
         summary = s;
         lastResult.reset(); // el resultado completo no se guarda; un nuevo Analyze lo regenera
     }
-    if (onSummaryChanged) onSummaryChanged (getSummary());
+    if (onSummaryChanged) onSummaryChanged (getSummary(), true);
     phase = Phase::Done;
     message = juce::String::fromUTF8 ("Análisis restaurado del proyecto.");
     if (juce::MessageManager::existsAndIsCurrentThread())

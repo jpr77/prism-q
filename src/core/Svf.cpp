@@ -69,7 +69,7 @@ void designBand (const BandParams& p, double gainScale, double sampleRate, BandD
 {
     d.numSections = 0;
     const double q = std::clamp (p.q, kMinQ, kMaxQ);
-    const double gainDb = std::clamp (p.gainDb * gainScale, -2.0 * kMaxGainDb, 2.0 * kMaxGainDb);
+    const double gainDb = std::clamp (effectiveGainDb (p.gainDb, gainScale), -2.0 * kMaxGainDb, 2.0 * kMaxGainDb);
     const double A = std::pow (10.0, gainDb / 40.0);
     const double g = prewarp (p.freqHz, sampleRate);
 
@@ -107,6 +107,13 @@ void designBand (const BandParams& p, double gainScale, double sampleRate, BandD
         {
             const double k = 1.0 / q;
             addSecondOrder (d, g, q, 1.0, -k, 0.0);
+            break;
+        }
+        case FilterType::BandPass:
+        {
+            // H = (s/Q)/(s² + s/Q + 1): ganancia exacta 1 (0 dB) en fc, nunca por encima.
+            const double k = 1.0 / q;
+            addSecondOrder (d, g, q, 0.0, k, 0.0);
             break;
         }
         case FilterType::Count:

@@ -13,7 +13,7 @@ import sys
 import numpy as np
 from scipy import signal
 
-BELL, LOWSHELF, HIGHSHELF, LOWCUT, HIGHCUT, NOTCH = range(6)
+BELL, LOWSHELF, HIGHSHELF, LOWCUT, HIGHCUT, NOTCH, BANDPASS = range(7)
 SLOPE_ORDER = [1, 2, 3, 4, 6, 8, 12, 16]
 
 
@@ -29,6 +29,8 @@ def analog_prototype(t, gain_db, q, order):
         return [A * A, A * sA / q, A], [1, sA / q, A]
     if t == NOTCH:
         return [1, 0, 1], [1, 1 / q, 1]
+    if t == BANDPASS:
+        return [1 / q, 0], [1, 1 / q, 1]
     btype = "highpass" if t == LOWCUT else "lowpass"
     if order == 2:  # resonancia controlada por Q
         return ([1, 0, 0] if btype == "highpass" else [1]), [1, 1 / q, 1]
