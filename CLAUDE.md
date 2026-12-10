@@ -30,7 +30,7 @@ Estas reglas aplican a cualquier persona o agente que trabaje en este repositori
 - Si la "IA" se sustituye por heurísticas o reglas, se dice explícitamente en UI y documentación.
 
 ## Código
-- C++20, CMake, JUCE 8 (en `third_party/JUCE`).
+- C++20, CMake, JUCE 9.0.7 (en `third_party/JUCE`; si no está, CMake lo descarga).
 - El núcleo DSP (`src/core`) NO depende de JUCE: se prueba de forma aislada.
 - Un módulo por responsabilidad (ver ARCHITECTURE.md). Nada de archivos-dios.
 - Toda decisión técnica relevante se registra en `docs/DECISIONS.md`.

@@ -1,7 +1,7 @@
 @echo off
 REM ============================================================================
 REM  PRISM Q - compilar e instalar en Windows 11 (x64)
-REM  Requisitos: Visual Studio 2022 (Community sirve) con "Desarrollo para el
+REM  Requisitos: Visual Studio 2022 o posterior (Community sirve) con "Desarrollo para el
 REM  escritorio con C++", CMake 3.22+ y Git. Ejecuta este archivo con doble clic
 REM  (o como administrador para que copie el plugin automaticamente).
 REM ============================================================================
@@ -21,7 +21,7 @@ if errorlevel 1 (
 
 echo.
 echo [1/3] Configurando (la primera vez descarga JUCE, ~5 minutos)...
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DPRISM_BUILD_TESTS=OFF
+cmake -S . -B build -A x64 -DPRISM_BUILD_TESTS=OFF
 if errorlevel 1 goto :error
 
 echo.

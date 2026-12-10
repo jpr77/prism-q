@@ -19,7 +19,7 @@ en la Fase 3 (ver [ROADMAP.md](ROADMAP.md)).
 - Analizador pre/post en tiempo real, Undo/Redo, interfaz redimensionable.
 
 ## Compilar en Windows 11 (x64)
-Requisitos: Visual Studio 2022 (carga de trabajo "Desarrollo para el escritorio con C++"), CMake ≥ 3.22 y Git.
+Requisitos: Visual Studio 2022 o posterior (carga de trabajo "Desarrollo para el escritorio con C++"), CMake ≥ 3.22 y Git.
 
 **Lo más sencillo:** doble clic en `build_windows.bat`. Compila, instala el VST3 y te indica dónde está la
 versión Standalone. A mano:
@@ -27,7 +27,7 @@ versión Standalone. A mano:
 ```bat
 git clone <este-repositorio> prism-q
 cd prism-q
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build -A x64
 cmake --build build --config Release --target PrismQ_VST3 PrismQ_Standalone
 ctest --test-dir build -C Release --output-on-failure
 ```
