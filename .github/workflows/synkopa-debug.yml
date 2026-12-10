@@ -46,15 +46,22 @@ jobs:
           path: dist
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
-      - name: gdb
+      - name: Hipótesis - carrera entre el arranque de openbox y la inicialización de X11 del plugin
         run: |
           python3 -c "import zipfile;zipfile.ZipFile('dist/PRISM-Q-VST3-Linux-x64.zip').extractall('unz')"
           mkdir -p stage && mv "unz/PRISM Q.vst3" stage/ && chmod +x "stage/PRISM Q.vst3/Contents/x86_64-linux/PRISM Q.so"
-          Xvfb :99 -screen 0 2560x1600x24 & export DISPLAY=:99; sleep 2; openbox & sleep 2
-          echo "--- átomos relevantes del servidor X"
-          xlsatoms | grep -E "WINDOW_TYPE|KDE|MOTIF|_WIN_HINTS|WM_STATE" || true
           checker="$PWD/synkopa/target/release/synkopa-plugin-check"
-          gdb -batch -ex "set pagination off" -ex "set breakpoint pending on" \
-            -ex "break _XDefaultError" -ex "break XChangeProperty if \$rsi != 0 && \$rdx == 0" \
-            -ex run -ex "bt 40" -ex "info registers rdi rsi rdx rcx r8 r9" -ex continue -ex "bt 40" \
-            --args "$checker" --inner stage --editor-wait 2500 --max-classes 4 2>&1 | tail -150
+          run_case () {  # $1 = nombre, $2 = display, $3 = retardo de openbox (s), $4 = esperar a que el WM esté listo
+            Xvfb :$2 -screen 0 2560x1600x24 2>/dev/null & sleep 2
+            (sleep $3; DISPLAY=:$2 openbox 2>/dev/null) &
+            if [ "$4" = 1 ]; then
+              for i in $(seq 1 50); do DISPLAY=:$2 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q window && break; sleep 0.2; done
+            fi
+            DISPLAY=:$2 "$checker" stage --json r.json --timeout 120 > /dev/null 2>&1
+            echo "$1: $(python3 -c "import json;r=json.load(open('r.json'));print(r['status'], [c['check'] for c in r['checks'] if not c['ok']])")"
+          }
+          run_case "A openbox arranca 3 s DESPUÉS del verificador" 90 3 0
+          run_case "B openbox listo ANTES (espera activa)" 91 0 1
+          run_case "C igual que el CI del catálogo (sleep 1)" 92 0 0
+          run_case "D openbox listo ANTES, repetición" 93 0 1
+          run_case "E openbox arranca 3 s DESPUÉS, repetición" 94 3 0
