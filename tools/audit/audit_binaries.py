@@ -49,6 +49,18 @@ def strings_of(data, minimum=6):
 PE_FUNCS = {}
 
 
+def mask(v):
+    """Muestra la forma de la coincidencia sin revelar el dato: 'jo…(5)@g…(9).com', '/Users/ad…(8)'."""
+    t = v.decode("latin1")
+    m = re.match(r"(/home/|/Users/|[A-Za-z]:\\\\?Users\\\\?)(.*)", t)
+    if m:
+        return m.group(1) + m.group(2)[:2] + f"…({len(m.group(2))})"
+    if "@" in t:
+        u, d = t.split("@", 1)
+        return u[:2] + f"…({len(u)})@" + d[:1] + f"…({len(d)})"
+    return t[:2] + f"…({len(t)})"
+
+
 def pe_imports(data):
     """DLL importadas por un PE (lectura mínima de la tabla de importaciones)."""
     try:
@@ -148,9 +160,10 @@ def main():
                     v = m.group(0)
                     if any(r.search(v) for r in allowed):
                         continue
-                    found.add(m.start())
+                    found.add((m.start(), mask(v)))
                 if found:
-                    problems.append(f"{cat}: {len(found)} coincidencias en {rel} (revisar con 'strings')")
+                    shown = ", ".join(sorted({x for _, x in found})[:5])
+                    problems.append(f"{cat}: {len(found)} coincidencias en {rel} ({shown})")
             PE_FUNCS.clear()
             deps = deps_of(path, data)
             if deps is not None:

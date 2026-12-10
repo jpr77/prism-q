@@ -1,0 +1,32 @@
+# Diagnóstico (temporal): qué cadenas "/Users/..." contiene el binario de macOS. Compila solo el VST3.
+name: macos-audit-debug
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  JUCE_TAG: "9.0.7"
+  JUCE_SHA: "ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a"
+jobs:
+  audit:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/fetch_juce.sh
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DPRISM_BUILD_TESTS=OFF -DPRISM_BUILD_COMMIT=${{ github.sha }}
+          cmake --build build --config Release --parallel 3 --target PrismQ_VST3
+      - name: Cadenas /Users/ (enmascaradas) y su contexto
+        run: |
+          python3 tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/VST3" --commit ${{ github.sha }} | tail -4 || true
+          python3 - <<'PY'
+          import re
+          d = open("build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3/Contents/MacOS/PRISM Q", "rb").read()
+          for m in re.finditer(rb"[\x20-\x7e]*/Users/[A-Za-z0-9._\-]+[\x20-\x7e]*", d):
+              s = m.group(0).decode()
+              s = re.sub(r"/Users/([A-Za-z0-9._\-]{2})[A-Za-z0-9._\-]*", r"/Users/\1…", s)
+              print(m.start(), s[:200])
+          PY
