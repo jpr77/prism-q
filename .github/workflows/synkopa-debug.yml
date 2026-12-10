@@ -36,7 +36,7 @@ jobs:
           workspaces: synkopa
           key: plugin-check
       - run: >-
-          sudo apt-get update && sudo apt-get install -y gdb x11-utils xvfb openbox pkg-config libasound2-dev libdbus-1-dev
+          sudo apt-get update && sudo apt-get install -y gdb xtrace x11-utils xvfb openbox pkg-config libasound2-dev libdbus-1-dev
           libxcb-util1 libxcb-cursor0 libxkbcommon-x11-0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0
           libfontconfig1 libfreetype6 libgl1 libglu1-mesa libegl1 libgtk-3-0t64 libsndfile1
       - run: cargo build --release -p wave-plugin-check --manifest-path synkopa/Cargo.toml
@@ -46,22 +46,32 @@ jobs:
           path: dist
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
-      - name: Hipótesis - carrera entre el arranque de openbox y la inicialización de X11 del plugin
+      - name: xtrace - peticiones X del verificador con el gestor de ventanas ya listo
         run: |
           python3 -c "import zipfile;zipfile.ZipFile('dist/PRISM-Q-VST3-Linux-x64.zip').extractall('unz')"
           mkdir -p stage && mv "unz/PRISM Q.vst3" stage/ && chmod +x "stage/PRISM Q.vst3/Contents/x86_64-linux/PRISM Q.so"
           checker="$PWD/synkopa/target/release/synkopa-plugin-check"
-          run_case () {  # $1 = nombre, $2 = display, $3 = retardo de openbox (s), $4 = esperar a que el WM esté listo
-            Xvfb :$2 -screen 0 2560x1600x24 2>/dev/null & sleep 2
-            (sleep $3; DISPLAY=:$2 openbox 2>/dev/null) &
-            if [ "$4" = 1 ]; then
-              for i in $(seq 1 50); do DISPLAY=:$2 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q window && break; sleep 0.2; done
-            fi
-            DISPLAY=:$2 "$checker" stage --json r.json --timeout 120 > /dev/null 2>&1
-            echo "$1: $(python3 -c "import json;r=json.load(open('r.json'));print(r['status'], [c['check'] for c in r['checks'] if not c['ok']])")"
-          }
-          run_case "A openbox arranca 3 s DESPUÉS del verificador" 90 3 0
-          run_case "B openbox listo ANTES (espera activa)" 91 0 1
-          run_case "C igual que el CI del catálogo (sleep 1)" 92 0 0
-          run_case "D openbox listo ANTES, repetición" 93 0 1
-          run_case "E openbox arranca 3 s DESPUÉS, repetición" 94 3 0
+          Xvfb :99 -screen 0 2560x1600x24 2>/dev/null & sleep 2
+          DISPLAY=:99 openbox 2>/dev/null &
+          for i in $(seq 1 50); do DISPLAY=:99 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q window && break; sleep 0.2; done
+          set +e
+          xtrace -n -D :98 -d :99 -o xtrace.log -- "$checker" stage --json r.json --screenshot s.png --timeout 120 > /dev/null 2>&1
+          echo "estado: $(python3 -c "import json;r=json.load(open('r.json'));print(r['status'], [(c['check'],c['detail']) for c in r['checks'] if not c['ok']])")"
+          echo "líneas de xtrace: $(wc -l < xtrace.log)"
+          grep -n -i "error" xtrace.log | head -20
+          n=$(grep -n -i "Error.*BadAtom\|BadAtom" xtrace.log | head -1 | cut -d: -f1)
+          if [ -n "$n" ]; then
+            req=$(sed -n "${n}p" xtrace.log | grep -o "seq=0x[0-9a-f]*\|sequence=[0-9a-fx]*" | head -1)
+            echo "--- error en la línea $n ($req); contexto anterior:"
+            sed -n "$((n>400 ? n-400 : 1)),${n}p" xtrace.log | grep -n -E "ChangeProperty|InternAtom|CreateWindow|ReparentWindow|MapWindow|GetProperty|SendEvent|Error" | tail -80
+          fi
+          gzip -9 xtrace.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: synkopa-debug-xtrace
+          path: |
+            xtrace.log.gz
+            r.json
+          retention-days: 7
+          if-no-files-found: ignore
