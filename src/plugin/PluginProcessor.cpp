@@ -41,6 +41,7 @@ void PrismQAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     worker.stop();
     engine.prepare (sampleRate, samplesPerBlock, numCh, snapshot.phaseMode());
     analyzer.setSampleRate (sampleRate);
+    recorder.prepare (sampleRate, numCh);
     worker.configure (sampleRate, numCh);
     worker.start();
 
@@ -66,6 +67,8 @@ void PrismQAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     controls.autoGain = snapshot.autoGain();
     controls.autoGainDb = worker.getAutoGainDb();
     controls.original = snapshot.original();
+
+    recorder.push (buffer); // entrada sin procesar, para el análisis (solo copia mientras se escucha)
 
     if (engine.process (buffer, controls, &analyzer))
         triggerAsyncUpdate(); // la latencia cambió: notificar al host desde el hilo de mensajes
@@ -110,6 +113,8 @@ void PrismQAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto copy = state.copyState();
     copy.setProperty ("version", params::kStateVersion, nullptr);
+    copy.removeChild (copy.getChildWithName ("ANALYSIS"), nullptr);
+    copy.appendChild (analysis.toValueTree(), nullptr);
     if (auto xml = copy.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -119,7 +124,11 @@ void PrismQAudioProcessor::setStateInformation (const void* data, int sizeInByte
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (state.state.getType()))
         {
-            state.replaceState (juce::ValueTree::fromXml (*xml));
+            auto tree = juce::ValueTree::fromXml (*xml);
+            const auto saved = tree.getChildWithName ("ANALYSIS").createCopy();
+            tree.removeChild (tree.getChildWithName ("ANALYSIS"), nullptr);
+            state.replaceState (tree);
+            analysis.fromValueTree (saved);
             undo.clearUndoHistory();
             worker.requestUpdate();
         }

@@ -59,3 +59,50 @@ Opción `PRISM_LINUX_MINIMAL_X11`. No afecta a la compilación Windows.
 
 **D14 — Convolución en float (JUCE).**
 El FIR se diseña en double y se convoluciona en float. Error medido en el procesador: 0,0014 dB.
+
+## Fase 2
+
+**D15 — Modelo preentrenado: musicnn MTT_vgg.**
+Es el único modelo abierto de etiquetado musical alcanzable desde el entorno (PyPI); Hugging Face, Zenodo,
+TF Hub y Kaggle están bloqueados. Tiene licencia ISC y ROC-AUC de 0,903 en MagnaTagATune. Reconoce voz
+(masculina/femenina), coro, guitarra, piano, sintetizador, cuerdas, flauta y batería. No reconoce piezas
+individuales de batería, bajo, 808, pads ni metales: esas clases se deciden con reglas acústicas (ver D18).
+
+**D16 — Inferencia nativa en C++ en lugar de ONNX Runtime.**
+La red es pequeña (5 convoluciones 3×3 con 128 filtros, ≈ 0,9 GFLOP por fragmento de 3 s). Ejecutarla con
+código propio evita distribuir una DLL de terceros dentro del VST3 (conflictos de versión con otros plugins).
+Paridad con TensorFlow: 4,5e-7 en probabilidades. Tiempo: 90–140 ms por fragmento.
+
+**D17 — Front-end idéntico al de entrenamiento, con una corrección.**
+Se usa la matriz mel exacta de librosa (exportada), STFT 512/256 centrada con reflexión y redondeo a
+float16. musicnn original multiplica en float16 y desborda a infinito con señales fuertes; aquí el
+producto se hace en float32 (se documenta en el exportador).
+
+**D18 — Clasificación híbrida transparente.**
+Las 21 categorías se puntúan combinando las etiquetas del modelo (absolutas y relativas a la dominante) con
+descriptores medidos: percusividad (HPSS con núcleo de ±0,2 s y energía transitoria), golpes que se
+extinguen, variedad tímbrica entre golpes, reparto de energía, planitud en la banda activa, f0 y su
+estabilidad, y ancho estéreo. Los pesos son heurísticos y están documentados en el código. La confianza se
+calibra con la fuerza absoluta de la evidencia. Por debajo de 0,22 se muestra "Desconocido"; por debajo de
+0,5, "confianza baja".
+
+**D19 — Resonancias medidas en el espectro "de fondo" (percentil 20).**
+Una melodía en una tonalidad repite parciales en frecuencias fijas, así que el promedio no basta. Una
+resonancia colorea también el ruido y la reverberación, por eso sobrevive en el percentil 20. Se exige
+además persistencia frame a frame (≥ 40 %), que no coincida con k·f0 de la nota que suena (YIN) y que no
+forme parte de una serie armónica de picos persistentes.
+
+**D20 — Indicadores tonales locales, no contra un espectro plano.**
+Cada zona (graves, medios graves, presencia, sibilancia, aire) se compara con las bandas vecinas
+(±1,5 oct, excluyendo la zona) y solo dentro del ancho de banda activo de la señal. Así no se penaliza la
+forma natural del instrumento (una trompeta sin graves) y se detectan bultos y huecos que corrige una
+campana. La comparación con objetivos por instrumento llega en la Fase 3.
+
+**D21 — Captura: hasta 15 s de señal activa (o 20 s grabados con ≥ 5 s activos), máximo 30 s.**
+Buffer reservado en prepare(). Si el host no llama a processBlock (transporte parado), la UI lo detecta y
+lo informa en lugar de quedarse esperando.
+
+**D22 — El resumen del análisis se guarda en el proyecto; el resultado completo no.**
+Se guardan el instrumento, la corrección manual, las medidas, los indicadores, las resonancias y la curva
+analizada. Para recalcular los indicadores con otro instrumento tras reabrir el proyecto hace falta volver
+a analizar.

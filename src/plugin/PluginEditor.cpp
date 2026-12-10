@@ -3,17 +3,36 @@
 using namespace prism;
 
 PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), graph (p), bandPanel (p),
+    : AudioProcessorEditor (&p), processor (p), graph (p), bandPanel (p), analysisPanel (p.getAnalysis()),
       inMeter (p.getEngine().inPeak, p.getTotalNumInputChannels(), "IN"),
       outMeter (p.getEngine().outPeak, p.getTotalNumOutputChannels(), "OUT")
 {
     setLookAndFeel (&lnf);
     auto& state = p.getState();
 
-    // Fase 2: el análisis aún no existe. Se muestra deshabilitado e identificado, nunca simulado.
-    analyzeButton.setEnabled (false);
-    analyzeButton.setTooltip (theme::ui ("Disponible en la Fase 2: análisis del audio e identificación del instrumento."));
+    analyzeButton.setTooltip (theme::ui ("Escucha la pista (hasta 15 s de señal) y analiza espectro, dinámica, resonancias e instrumento. "
+                                         "Pulsa de nuevo mientras escucha para analizar ya."));
+    analyzeButton.onClick = [this]
+    {
+        auto& a = processor.getAnalysis();
+        if (a.getPhase() == prism::AnalysisController::Phase::Listening) a.stopListening();
+        else if (a.getPhase() != prism::AnalysisController::Phase::Analyzing) a.startListening();
+        showTab (true);
+    };
     addAndMakeVisible (analyzeButton);
+    instrumentChip.setFont (theme::font (13.0f, true));
+    instrumentChip.setColour (juce::Label::textColourId, theme::turquoise);
+    addAndMakeVisible (instrumentChip);
+
+    for (auto* t : { &tabAnalysis, &tabBand })
+    {
+        t->setClickingTogglesState (false);
+        addAndMakeVisible (*t);
+    }
+    tabAnalysis.onClick = [this] { showTab (true); };
+    tabBand.onClick = [this] { showTab (false); };
+    addChildComponent (analysisPanel);
+    processor.getAnalysis().onChange = [this] { analysisChanged(); };
 
     undoButton.onClick = [this] { processor.getUndoManager().undo(); };
     redoButton.onClick = [this] { processor.getUndoManager().redo(); };
@@ -65,22 +84,55 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
     statusLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (statusLabel);
 
-    graph.onSelectionChanged = [this] (int b) { bandPanel.setBand (b); };
+    graph.onSelectionChanged = [this] (int b) { bandPanel.setBand (b); if (b >= 0) showTab (false); };
     addAndMakeVisible (graph);
     addAndMakeVisible (bandPanel);
     addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
 
     setResizable (true, true);
-    setResizeLimits (900, 580, 2600, 1600);
-    setSize (1160, 720);
+    setResizeLimits (1000, 680, 2600, 1600);
+    setSize (1240, 800);
     setWantsKeyboardFocus (true);
-    startTimerHz (8);
+    showTab (processor.getAnalysis().getSummary() != nullptr);
+    analysisChanged();
+    startTimerHz (10);
+}
+
+void PrismQAudioProcessorEditor::showTab (bool analysisTab)
+{
+    analysisPanel.setVisible (analysisTab);
+    bandPanel.setVisible (! analysisTab);
+    tabAnalysis.setToggleState (analysisTab, juce::dontSendNotification);
+    tabBand.setToggleState (! analysisTab, juce::dontSendNotification);
+}
+
+void PrismQAudioProcessorEditor::analysisChanged()
+{
+    using P = prism::AnalysisController::Phase;
+    auto& a = processor.getAnalysis();
+    const auto phase = a.getPhase();
+    analyzeButton.setButtonText (phase == P::Listening ? theme::ui ("ESCUCHANDO · PARAR")
+                                 : phase == P::Analyzing ? theme::ui ("ANALIZANDO…")
+                                                         : juce::String ("ANALYZE"));
+    analyzeButton.setToggleState (phase == P::Listening || phase == P::Analyzing, juce::dontSendNotification);
+    analyzeButton.setEnabled (phase != P::Analyzing);
+    if (auto s = a.getSummary(); s && phase != P::Listening && phase != P::Analyzing)
+        instrumentChip.setText (juce::String::fromUTF8 (prism::analysis::instrumentName (s->effective()))
+                                    + (s->userOverride ? juce::String() : "  " + juce::String (juce::roundToInt (100.0 * s->confidence)) + " %"),
+                                juce::dontSendNotification);
+    else
+        instrumentChip.setText ({}, juce::dontSendNotification);
+    if (phase == P::Done || phase == P::Error)
+        showTab (true);
+    analysisPanel.refresh();
+    graph.repaint();
 }
 
 PrismQAudioProcessorEditor::~PrismQAudioProcessorEditor()
 {
     stopTimer();
+    processor.getAnalysis().onChange = nullptr;
     setLookAndFeel (nullptr);
 }
 
@@ -98,6 +150,8 @@ void PrismQAudioProcessorEditor::timerCallback()
     if (autoGainButton.getToggleState())
         s << "Auto gain " << juce::String (processor.getAutoGainDb(), 1) << " dB";
     statusLabel.setText (s, juce::dontSendNotification);
+    if (processor.getAnalysis().getPhase() == prism::AnalysisController::Phase::Analyzing)
+        analysisPanel.repaint(); // animación de progreso
 }
 
 bool PrismQAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
@@ -141,8 +195,9 @@ void PrismQAudioProcessorEditor::resized()
     auto header = r.removeFromTop (64).reduced (18, 12);
     header.removeFromLeft (150); // logotipo
 
-    analyzeButton.setBounds (header.removeFromLeft (110));
-    header.removeFromLeft (16);
+    analyzeButton.setBounds (header.removeFromLeft (170));
+    header.removeFromLeft (8);
+    instrumentChip.setBounds (header.removeFromLeft (190));
     undoButton.setBounds (header.removeFromLeft (64));
     header.removeFromLeft (6);
     redoButton.setBounds (header.removeFromLeft (64));
@@ -154,7 +209,7 @@ void PrismQAudioProcessorEditor::resized()
     originalButton.setBounds (header.removeFromLeft (96));
     statusLabel.setBounds (header.reduced (8, 0));
 
-    auto bottom = r.removeFromBottom (150).reduced (14, 8);
+    auto bottom = r.removeFromBottom (214).reduced (14, 8);
     auto meters = bottom.removeFromRight (90);
     inMeter.setBounds (meters.removeFromLeft (42));
     meters.removeFromLeft (6);
@@ -167,7 +222,13 @@ void PrismQAudioProcessorEditor::resized()
     outputLabel.setBounds (ol.removeFromTop (16));
     output.setBounds (ol);
     bottom.removeFromRight (10);
+    auto tabs = bottom.removeFromTop (26);
+    tabAnalysis.setBounds (tabs.removeFromLeft (100));
+    tabs.removeFromLeft (6);
+    tabBand.setBounds (tabs.removeFromLeft (80));
+    bottom.removeFromTop (4);
     bandPanel.setBounds (bottom);
+    analysisPanel.setBounds (bottom);
 
     graph.setBounds (r.reduced (14, 0));
 }

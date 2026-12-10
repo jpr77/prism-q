@@ -51,3 +51,55 @@ Defectos encontrados y corregidos gracias a pluginval:
 - La compilación y pluginval en Windows (el workflow de CI los ejecuta).
 - REAPER, FL Studio, Ableton Live y Cubase en Windows.
 - Pruebas auditivas ciegas.
+
+---
+
+# Informe de pruebas — Fase 2 (2026-12-09)
+
+Mismo entorno. 13 pruebas de análisis + 9 de integración del plugin + pluginval. Todas las cifras son de
+ejecuciones reales.
+
+## Modelo preentrenado (paridad con la implementación de referencia)
+| Medida | Resultado |
+|---|---|
+| Log-mel C++ vs. librosa | diferencia máx. 2,8e-4 (cuantización float16) |
+| Probabilidades C++ vs. TensorFlow (MTT_vgg) | diferencia máx. **4,5e-7** |
+| Activaciones pool5 C++ vs. TensorFlow | 3,0e-6 |
+| Tiempo por fragmento de 3 s (1 núcleo) | 90–140 ms |
+
+## Psicoacústica y señal
+| Medida | Resultado | Referencia |
+|---|---|---|
+| Sonoridad integrada, EBU Tech 3341 (pruebas 1–3, 44,1/48/96 kHz) | error máx. 0,031 LU | ±0,1 LU |
+| LRA, EBU Tech 3342 prueba 1 | 10,0 LU | 10 ± 1 |
+| Remuestreo 48→16 kHz: error / rechazo de aliasing | −112 dB / −105 dB | — |
+| YIN: error de f0 (55–880 Hz) / falsos positivos en ruido | 0,34 % / 0 % | — |
+| Inclinación: ruido blanco / rosa | +2,92 / −0,06 dB/oct | +3 / 0 |
+| Indicador de graves con Bell +8 dB @140 Hz (Q 0,7) | +3,5 dB (otras zonas < 0,9 dB) | — |
+| Indicador de presencia con Bell +6 dB @3,5 kHz (Q 1) | +3,9 dB | — |
+| Ataques por segundo (esperado 4) | 3,95 (batería) / 3,88 (melodía) | — |
+
+## Resonancias frente a armónicos
+| Caso | Resultado |
+|---|---|
+| Melodía + resonancia fija (Bell +12 dB, Q 15, 1,3 kHz) | detectada en **1301 Hz**, +8,9 dB, persistencia 0,79; sin otras |
+| Misma melodía sin resonancia | 0 resonancias |
+| Nota sostenida (armónicos fijos todo el tiempo) | 0 resonancias; 16 picos identificados como armónicos |
+
+## Clasificación
+- Fuentes sintéticas (bombo, caja, hi-hat, 808, bajo): **5/5**.
+- Grabaciones reales de los ejemplos de librosa (voces habladas masculinas y femeninas, cuerdas
+  orquestales, piano, caja, trompeta, batería con bajo, mezclas pop y jazz, vals): **12/12**, pero
+  **son las mismas grabaciones con las que se ajustaron los pesos**, así que esto no mide la precisión.
+- Sonidos ajenos sin usar en el ajuste: ballena → Pad 0,77; pájaro → Hi-hat 0,37; perro → Toms 0,40.
+  La confianza es baja en los casos erróneos, pero el clasificador no los rechaza.
+
+## Integración en el plugin
+| Medida | Resultado |
+|---|---|
+| Flujo completo Analyze (escucha → análisis → resultado) con hi-hat sintético | Hi-hat, confianza 0,97; 18,2 s analizados en 3,8 s |
+| Asignaciones en processBlock durante la escucha | **0** |
+| Análisis + corrección manual guardados y restaurados con el proyecto | sí |
+| Analyze sin reproducción en el DAW | mensaje claro, sin bloquearse |
+| Análisis de 20 s estéreo a 48 kHz (hilo de fondo) | 4,2 s |
+| pluginval nivel 10 con el análisis integrado | **SUCCESS** |

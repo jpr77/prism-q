@@ -28,7 +28,13 @@
 | SpectrumAnalyzer | `src/plugin/SpectrumAnalyzer.*` | Sí | 1 (tiempo real) / 2 (offline) | Analizador pre/post en la UI |
 | StateManager | `src/plugin/Parameters.*` | Sí | 1 | Definición de parámetros (APVTS), versión de estado, Undo/Redo |
 | PluginProcessor / PluginEditor | `src/plugin/` | Sí | 1 | Integración con el host, UI |
-| PsychoacousticEngine, ResonanceDetector, InstrumentClassifier | `src/analysis/` | Parcial | 2 | Análisis e IA (ONNX Runtime) |
+| AnalysisRecorder | `src/plugin/AnalysisRecorder.*` | Sí | 2 | Captura de la entrada en el hilo de audio, sin asignaciones |
+| AnalysisController | `src/plugin/AnalysisController.*` | Sí | 2 | Escuchar → analizar (hilo de fondo) → resumen; guardado en el proyecto |
+| SpectrumAnalyzer (offline) | `src/analysis/SpectralAnalysis.*` | No | 2 | Espectro multirresolución con percentiles, descriptores, HPSS, ataques, dinámica, ruido, estéreo, indicadores locales |
+| PsychoacousticEngine | `src/analysis/Loudness.*`, `PitchTracker.*`, `Resampler.*` | No | 2 | BS.1770-4/LRA, YIN, remuestreo sinc-Kaiser |
+| ResonanceDetector | `src/analysis/ResonanceDetector.*` | No | 2 | Resonancias persistentes que no son armónicos |
+| InstrumentClassifier | `src/analysis/VggTagger.*`, `InstrumentClassifier.*` | No | 2 | musicnn MTT_vgg nativo en C++ + fusión con descriptores |
+| AnalysisEngine | `src/analysis/AnalysisEngine.*` | No | 2 | Orquestación y detección de problemas según el instrumento |
 | EQOptimizer, CandidateGenerator | `src/intelligence/` | No | 3 | Optimización multiobjetivo y propuestas A/B/C |
 | DynamicEQ | `src/core/` | No | 4 | Ganancia dinámica por banda |
 | InstanceCommunication | `src/plugin/` | Sí | 5 | Registro compartido entre instancias del mismo proceso |
@@ -51,7 +57,7 @@
 ## Hilos
 - Audio: solo `processBlock`. Sin asignaciones (verificado por prueba).
 - Mensajes: UI, cambio de latencia (vía `AsyncUpdater`), Undo/Redo.
-- Fondo: diseño de FIR; en el futuro, análisis e inferencia ONNX.
+- Fondo: diseño de FIR; análisis e inferencia del modelo (hilo propio, prioridad baja).
 
 ## Portabilidad
 Todo el código es C++20 estándar + JUCE. Windows x64 es el objetivo principal (MSVC 2022);

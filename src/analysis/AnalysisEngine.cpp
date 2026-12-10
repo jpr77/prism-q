@@ -70,19 +70,19 @@ std::vector<Finding> detectFindings (const AnalysisResult& r, Instrument inst)
     // Balance tonal frente a la inclinación propia de la señal
     if (! lowInstrument && inst != Instrument::HiHat)
         add (FindingType::BassBuildup, ramp (sp.devBass, fam == Family::Mix ? 4.0 : 3.0, 9.0), 60, 250, sp.devBass,
-             fmt ("Acumulación de graves: 60–250 Hz %+.1f dB sobre la tendencia del espectro", sp.devBass));
+             fmt ("Acumulación de graves: 60–250 Hz %+.1f dB respecto a las bandas vecinas", sp.devBass));
     if (inst != Instrument::HiHat)
         add (FindingType::LowMidExcess, ramp (sp.devLowMid, 2.5, 8.0), 250, 800, sp.devLowMid,
-             fmt ("Exceso de medios graves (sonido \"de caja\"): 250–800 Hz %+.1f dB", sp.devLowMid));
+             fmt ("Exceso de medios graves (sonido \"de caja\"): 250–800 Hz %+.1f dB respecto a las bandas vecinas", sp.devLowMid));
     add (FindingType::Harshness, ramp (sp.devPresence, drums ? 5.0 : 3.0, 10.0), 2000, 5000, sp.devPresence,
-         fmt ("Dureza en 2–5 kHz: %+.1f dB sobre la tendencia", sp.devPresence));
+         fmt ("Dureza: 2–5 kHz %+.1f dB respecto a las bandas vecinas", sp.devPresence));
     if (! lowInstrument && ! drums)
         add (FindingType::LackOfClarity, ramp (-sp.devPresence, 4.0, 10.0), 2000, 5000, sp.devPresence,
-             fmt ("Falta de claridad/presencia: 2–5 kHz %+.1f dB bajo la tendencia", sp.devPresence));
+             fmt ("Falta de claridad/presencia: 2–5 kHz %+.1f dB respecto a las bandas vecinas", sp.devPresence));
     if ((fam == Family::Vocal || fam == Family::Mix || fam == Family::Orchestral || inst == Instrument::AcousticGuitar)
         && r.sampleRate >= 32000)
         add (FindingType::LackOfAir, ramp (-sp.devAir, 6.0, 14.0), 10000, 16000, sp.devAir,
-             fmt ("Falta de aire: 10–16 kHz %+.1f dB bajo la tendencia", sp.devAir));
+             fmt ("Falta de aire: 10–16 kHz %+.1f dB respecto a las bandas vecinas", sp.devAir));
 
     // Ruido (solo si hay pausas reales donde medirlo)
     const double pauses = r.durationSec - sp.activeSeconds;

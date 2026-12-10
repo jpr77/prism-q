@@ -3,6 +3,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "AnalysisController.h"
+#include "AnalysisRecorder.h"
 #include "AudioEngine.h"
 #include "DesignWorker.h"
 #include "Parameters.h"
@@ -49,6 +51,8 @@ public:
     prism::AudioEngine& getEngine() noexcept { return engine; }
     prism::DesignWorker& getDesignWorker() noexcept { return worker; }
     float getAutoGainDb() const noexcept { return worker.getAutoGainDb(); }
+    prism::AnalysisController& getAnalysis() noexcept { return analysis; }
+    prism::AnalysisRecorder& getRecorder() noexcept { return recorder; }
 
 private:
     void parameterChanged (const juce::String& id, float newValue) override;
@@ -61,6 +65,8 @@ private:
     prism::DesignWorker worker;
     prism::AudioEngine engine;
     prism::SpectrumAnalyzer analyzer;
+    prism::AnalysisRecorder recorder;
+    prism::AnalysisController analysis { recorder };
     prism::EngineControls controls;
 
     // Camino de bypass del host: retardo igual a la latencia reportada

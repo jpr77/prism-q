@@ -52,6 +52,7 @@ private:
     void drawSpectrum (juce::Graphics&);
     void drawCurves (juce::Graphics&);
     void drawNodes (juce::Graphics&);
+    void drawAnalysisOverlay (juce::Graphics&);
 
     PrismQAudioProcessor& processor;
     juce::AudioProcessorValueTreeState& state;

@@ -12,6 +12,7 @@
 #include "PluginProcessor.h"
 #include "core/CurveModel.h"
 #include "core/Fft.h"
+#include "analysis/WavReader.h"
 
 // ---------------- Contador global de asignaciones ----------------
 static thread_local bool gTrack = false; // solo cuenta asignaciones del hilo que procesa
@@ -375,7 +376,106 @@ void testHostBypassKeepsLatency()
     EXPECT (found == L);
 }
 
-int renderUi (const juce::File& out)
+/** Hi-hat sintético (ruido filtrado por encima de 6 kHz, 8 golpes por segundo). */
+std::vector<float> synthHats (double fs, double sec)
+{
+    std::vector<float> x ((size_t) (sec * fs));
+    juce::Random rng (5);
+    double hp = 0, prev = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = std::fmod ((double) i / fs, 0.125);
+        const double w = rng.nextFloat() * 2.0 - 1.0;
+        hp = 0.2 * (hp + w - prev); // pasa-altos de un polo (~7 kHz a 48 kHz)
+        prev = w;
+        x[i] = (float) (0.8 * hp * std::exp (-t * 60.0));
+    }
+    return x;
+}
+
+void feed (PrismQAudioProcessor& p, const std::vector<float>& l, const std::vector<float>& r, int block, long& allocs)
+{
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    for (size_t pos = 0; pos + (size_t) block <= l.size(); pos += (size_t) block)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            buf.setSample (0, i, l[pos + (size_t) i]);
+            buf.setSample (1, i, r.empty() ? l[pos + (size_t) i] : r[pos + (size_t) i]);
+        }
+        gAllocs = 0;
+        gTrack = true;
+        p.processBlock (buf, midi);
+        gTrack = false;
+        allocs += gAllocs.load();
+        if ((pos / (size_t) block) % 40 == 0) pump (1);
+    }
+}
+
+bool waitForAnalysis (PrismQAudioProcessor& p, int timeoutMs)
+{
+    using P = prism::AnalysisController::Phase;
+    const auto t0 = juce::Time::getMillisecondCounter();
+    while (juce::Time::getMillisecondCounter() - t0 < (juce::uint32) timeoutMs)
+    {
+        pump (20);
+        const auto ph = p.getAnalysis().getPhase();
+        if (ph == P::Done || ph == P::Error) return ph == P::Done;
+    }
+    return false;
+}
+
+void testAnalyzeFlow()
+{
+    using P = prism::AnalysisController::Phase;
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 512);
+    auto hats = synthHats (fs, 22.0);
+    long allocs = 0;
+    p.getAnalysis().startListening();
+    EXPECT (p.getAnalysis().getPhase() == P::Listening);
+    feed (p, hats, {}, 512, allocs);
+    std::printf ("    · tras alimentar: fase %d, rec %.1f s, activo %.1f s, estado grabador %d\n", (int) p.getAnalysis().getPhase(),
+                 p.getRecorder().recordedSeconds(), p.getRecorder().activeSeconds(), p.getRecorder().getState());
+    const bool done = waitForAnalysis (p, 60000);
+    std::printf ("    · tras esperar: fase %d, mensaje: %s\n", (int) p.getAnalysis().getPhase(), p.getAnalysis().getMessage().toRawUTF8());
+    EXPECT (done);
+    auto s = p.getAnalysis().getSummary();
+    EXPECT (s != nullptr);
+    if (s)
+        std::printf ("    · Detectado: %s (confianza %.2f), %.1f s analizados en %.2f s\n",
+                     prism::analysis::instrumentName (s->detected), s->confidence, s->durationSec, s->processingSec);
+    EXPECT (s && s->detected == prism::analysis::Instrument::HiHat);
+    metric ("Asignaciones en processBlock durante la escucha", (double) allocs, "");
+    EXPECT (allocs == 0);
+
+    // Corrección manual + guardado y restauración en el proyecto
+    p.getAnalysis().setOverride (prism::analysis::Instrument::Percussion);
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    PrismQAudioProcessor q;
+    q.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (50);
+    auto r = q.getAnalysis().getSummary();
+    EXPECT (r != nullptr);
+    EXPECT (r && r->detected == s->detected && r->userOverride && *r->userOverride == prism::analysis::Instrument::Percussion);
+    EXPECT (r && std::abs (r->lufs - s->lufs) < 0.01 && r->findings.size() == s->findings.size());
+    std::printf ("    · Análisis y corrección restaurados desde el proyecto: %s\n", r ? "sí" : "NO");
+
+    // Sin audio: el usuario pulsa y vuelve a pulsar sin reproducir → mensaje de error claro, sin bloquearse
+    PrismQAudioProcessor idle;
+    idle.prepareToPlay (fs, 512);
+    idle.getAnalysis().startListening();
+    pump (200);
+    idle.getAnalysis().stopListening();
+    pump (1000);
+    EXPECT (idle.getAnalysis().getPhase() == P::Error);
+    std::printf ("    · Sin reproducción: \"%s\"\n", idle.getAnalysis().getMessage().toRawUTF8());
+}
+
+int renderUi (const juce::File& out, const char* wavPath)
 {
     PrismQAudioProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -387,6 +487,22 @@ int renderUi (const juce::File& out)
     setBand (p, 5, FilterType::HighShelf, 11000.0f, 3.0f, 0.7071f);
     setParam (p, params::kAutoGain, 1.0f);
 
+    if (wavPath != nullptr)
+    {
+        std::vector<float> l, r;
+        double fs = 0;
+        if (prism::analysis::readWav (wavPath, l, r, fs))
+        {
+            p.prepareToPlay (fs, 512);
+            long allocs = 0;
+            p.getAnalysis().startListening();
+            if (l.size() > (size_t) (20 * fs)) { l.resize ((size_t) (20 * fs)); if (! r.empty()) r.resize (l.size()); }
+            feed (p, l, r, 512, allocs);
+            p.getAnalysis().stopListening();
+            waitForAnalysis (p, 60000);
+            std::printf ("Análisis para la captura: %s\n", p.getAnalysis().getMessage().toRawUTF8());
+        }
+    }
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
     // Ruido rosado aproximado (filtro de Paul Kellet) para poblar el analizador
     juce::AudioBuffer<float> buf (2, 512);
@@ -408,11 +524,12 @@ int renderUi (const juce::File& out)
         p.processBlock (buf, midi);
         if (k % 4 == 0) pump (16);
     }
-    for (auto* child : ed->getChildren())
-        if (auto* graph = dynamic_cast<prism::EqGraph*> (child))
-            graph->setSelectedBand (2);
+    if (wavPath == nullptr)
+        for (auto* child : ed->getChildren())
+            if (auto* graph = dynamic_cast<prism::EqGraph*> (child))
+                graph->setSelectedBand (2);
     pump (200);
-    ed->setSize (1160, 720);
+    ed->setSize (1240, 800);
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f);
     juce::PNGImageFormat png;
     out.deleteFile();
@@ -429,7 +546,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
 
     if (argc > 2 && juce::String (argv[1]) == "render")
-        return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
+        return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : nullptr);
 
     struct T { const char* name; void (*fn)(); };
     const T tests[] = {
@@ -441,6 +558,7 @@ int main (int argc, char** argv)
         { "HostBypass_KeepsLatency", testHostBypassKeepsLatency },
         { "ManyInstances_Cpu", testManyInstances },
         { "LongSession_NoAllocations", testNoAllocationsAndLongSession },
+        { "Analysis_RecordAnalyzeRestore", testAnalyzeFlow },
     };
     for (auto& t : tests)
     {

@@ -172,6 +172,7 @@ void EqGraph::paint (juce::Graphics& g)
 
     drawGrid (g);
     drawSpectrum (g);
+    drawAnalysisOverlay (g);
     drawCurves (g);
     drawNodes (g);
 }
@@ -231,6 +232,54 @@ void EqGraph::drawSpectrum (juce::Graphics& g)
     g.strokePath (post, juce::PathStrokeType (1.0f));
     g.setColour (theme::textDim.withAlpha (0.35f));
     g.strokePath (pre, juce::PathStrokeType (1.0f));
+}
+
+void EqGraph::drawAnalysisOverlay (juce::Graphics& g)
+{
+    const auto s = processor.getAnalysis().getSummary();
+    if (s == nullptr || s->curveFreqs.size() < 4)
+        return;
+    g.saveState();
+    g.reduceClipRegion (plot.toNearestInt());
+    // Espectro analizado (largo plazo, 1/6 oct), normalizado para que su máximo quede a -10 dB de la escala
+    const float top = *std::max_element (s->curveDb.begin(), s->curveDb.end());
+    juce::Path p;
+    bool started = false;
+    for (size_t i = 0; i < s->curveFreqs.size(); ++i)
+    {
+        const float f = s->curveFreqs[i];
+        if (f < kMinF || f > kMaxF) continue;
+        const juce::Point<float> pt (xForFreq (f), yForSpectrumDb (s->curveDb[i] - top - 10.0f));
+        if (! started) { p.startNewSubPath (pt); started = true; }
+        else p.lineTo (pt);
+    }
+    g.setColour (theme::violet.withAlpha (0.4f));
+    const float dashes[] = { 5.0f, 4.0f };
+    juce::Path dashed;
+    juce::PathStrokeType (1.4f).createDashedStroke (dashed, p, dashes, 2);
+    g.fillPath (dashed);
+
+    // Resonancias detectadas: marcador en la parte superior + línea tenue (etiqueta solo si no se solapa)
+    g.setFont (theme::font (11.0f, true));
+    float lastLabelEnd = -1e9f;
+    for (const auto& r : s->resonances)
+    {
+        if (r.prominenceDb < 5.0) continue;
+        const float x = xForFreq ((float) juce::jlimit (20.0, 20000.0, r.freqHz));
+        g.setColour (theme::violet.withAlpha (0.12f));
+        g.drawVerticalLine (juce::roundToInt (x), plot.getY() + 14.0f, plot.getBottom());
+        juce::Path tri;
+        tri.addTriangle (x - 4.0f, plot.getY() + 4.0f, x + 4.0f, plot.getY() + 4.0f, x, plot.getY() + 11.0f);
+        g.setColour (theme::violet.withAlpha (0.9f));
+        g.fillPath (tri);
+        if (x + 6.0f > lastLabelEnd)
+        {
+            const auto label = r.freqHz >= 1000.0 ? juce::String (r.freqHz / 1000.0, 2) + "k" : juce::String (juce::roundToInt (r.freqHz));
+            g.drawText (label, juce::Rectangle<float> (x + 6.0f, plot.getY() + 1.0f, 44.0f, 14.0f), juce::Justification::centredLeft);
+            lastLabelEnd = x + 6.0f + juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label) + 4.0f;
+        }
+    }
+    g.restoreState();
 }
 
 void EqGraph::drawCurves (juce::Graphics& g)

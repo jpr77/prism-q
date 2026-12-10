@@ -3,12 +3,20 @@
 # Las fuentes del plugin se agrupan en una librería INTERFACE para compilarlas tanto en el
 # plugin como en las pruebas de integración (tests/plugin).
 
+juce_add_binary_data(PrismQData
+    HEADER_NAME PrismQData.h
+    NAMESPACE PrismQData
+    SOURCES ${PROJECT_SOURCE_DIR}/resources/models/mtt_vgg.pqnn)
+
 add_library(prism_plugin_sources INTERFACE)
 target_sources(prism_plugin_sources INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Parameters.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/DesignWorker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/AudioEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SpectrumAnalyzer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnalysisRecorder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/AnalysisController.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/AnalysisPanel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/PrismLookAndFeel.cpp
@@ -17,6 +25,8 @@ target_sources(prism_plugin_sources INTERFACE
 target_include_directories(prism_plugin_sources INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(prism_plugin_sources INTERFACE
     prism_core
+    prism_analysis
+    PrismQData
     juce::juce_audio_utils
     juce::juce_dsp
     juce::juce_recommended_config_flags

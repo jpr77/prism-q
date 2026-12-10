@@ -2,6 +2,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ui/AnalysisPanel.h"
 #include "ui/BandPanel.h"
 #include "ui/EqGraph.h"
 #include "ui/LevelMeter.h"
@@ -33,6 +34,11 @@ private:
 
     prism::EqGraph graph;
     prism::BandPanel bandPanel;
+    prism::AnalysisPanel analysisPanel;
+    juce::TextButton tabAnalysis { juce::String::fromUTF8 ("ANÁLISIS") }, tabBand { "BANDA" };
+    juce::Label instrumentChip;
+    void showTab (bool analysisTab);
+    void analysisChanged();
     prism::LevelMeter inMeter, outMeter;
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
