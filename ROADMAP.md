@@ -6,7 +6,7 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 |---|---|---|
 | 1 | Motor DSP (24 bandas, 6 tipos, pendientes, estéreo/L/R/Mid/Side, fase mínima y lineal, suavizado, auto gain por curva), interfaz con gráfico y analizador, Undo/Redo, VST3 | **Completa** (Linux; Windows vía CI) |
 | 2 | Captura + análisis en segundo plano: espectro multirresolución, BS.1770/LRA, YIN, transientes (HPSS), estéreo, ruido, ResonanceDetector (armónicos vs. resonancias), InstrumentClassifier (musicnn MTT_vgg nativo + reglas acústicas), panel de resultados y corrección manual | **Completa** (Linux; Windows vía CI) |
-| 3 | EQOptimizer multiobjetivo + CandidateGenerator (3 curvas independientes A/B/C, nombres por instrumento), comparación A/B/C/Original, ciego, intensidad 0–150 % | Pendiente (intensidad ya existe desde Fase 1) |
+| 3 | EQOptimizer multiobjetivo + CandidateGenerator (3 curvas independientes A/B/C, nombres por instrumento), comparación A/B/C/Original a igual sonoridad, ciego, aplicar con deshacer, modo Simple/Avanzado | **Completa** (Linux; Windows vía CI) |
 | 4 | DynamicEQ por banda, LoudnessMatcher basado en señal real, protección de transientes | Pendiente |
 | 5 | InstanceCommunication (memoria compartida entre instancias del mismo proceso), detección de conflictos, propuestas complementarias con autorización | Pendiente |
 | 6 | ReferenceAnalyzer (WAV/FLAC/MP3), separación de fuentes (Demucs vía ONNX, opcional y en segundo plano) | Pendiente |
@@ -29,3 +29,10 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 - [x] Clasificación de 21 categorías con confianza y corrección manual; resultado guardado en el proyecto.
 - [x] pluginval nivel 10 OK con el análisis integrado.
 - [ ] Evaluación de la clasificación con un conjunto etiquetado amplio e independiente (pendiente de datos).
+
+## Fase 3 — criterios de salida
+- [x] Optimizador con respuesta exacta del filtro: reproduce una curva conocida (error RMS 0,14 dB con 3 filtros) y usa menos filtros cuando se encarece cada filtro.
+- [x] Tres propuestas con objetivos, límites y nombres propios por familia; distancia mínima entre ellas ≥ 0,8 dB en el caso de prueba; deterministas.
+- [x] Comparación A/B/C/Original a igual sonoridad medida con BS.1770 (peor diferencia 0,08 LU) y sin asignaciones en el hilo de audio.
+- [x] Aplicar como una sola acción deshacible; comparación a ciegas con voto guardado en el proyecto; modo Simple/Avanzado.
+- [ ] Prueba auditiva ciega con usuarios (Fase 7).

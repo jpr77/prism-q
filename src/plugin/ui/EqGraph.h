@@ -5,6 +5,7 @@
 
 #include "../PluginProcessor.h"
 #include "Theme.h"
+#include "analysis/EqOptimizer.h"
 #include "core/CurveModel.h"
 
 namespace prism
@@ -30,6 +31,11 @@ public:
     void setSelectedBand (int b);
     std::function<void (int)> onSelectionChanged;
 
+    /** Muestra las tres propuestas superpuestas (pestaña PROPUESTAS o modo simple). */
+    void setShowProposals (bool shouldShow) { showProposals = shouldShow; repaint(); }
+    /** En modo simple el gráfico solo muestra; no se editan bandas con el ratón. */
+    void setEditable (bool shouldBeEditable) { editable = shouldBeEditable; }
+
 private:
     void timerCallback() override;
     void refreshModel();
@@ -53,6 +59,7 @@ private:
     void drawCurves (juce::Graphics&);
     void drawNodes (juce::Graphics&);
     void drawAnalysisOverlay (juce::Graphics&);
+    void drawProposals (juce::Graphics&);
 
     PrismQAudioProcessor& processor;
     juce::AudioProcessorValueTreeState& state;
@@ -73,5 +80,13 @@ private:
     double lastIntensity = -1.0;
     float lastRange = 0.0f;
     juce::Path totalPath, bandPaths[kMaxBands];
+
+    // Propuestas A/B/C superpuestas
+    bool showProposals = false, editable = true;
+    std::shared_ptr<const analysis::CandidateSet> proposalSet;
+    double proposalIntensity = -1.0;
+    juce::Rectangle<float> proposalPlot;
+    float proposalRange = 0.0f;
+    std::array<juce::Path, 3> proposalPaths;
 };
 } // namespace prism

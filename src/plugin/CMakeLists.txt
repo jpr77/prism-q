@@ -16,7 +16,9 @@ target_sources(prism_plugin_sources INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/SpectrumAnalyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/AnalysisRecorder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/AnalysisController.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ProposalController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/AnalysisPanel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/ProposalPanel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/PrismLookAndFeel.cpp

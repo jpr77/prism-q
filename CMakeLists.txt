@@ -46,6 +46,8 @@ add_library(prism_analysis STATIC
     src/analysis/ResonanceDetector.cpp
     src/analysis/InstrumentClassifier.cpp
     src/analysis/AnalysisEngine.cpp
+    src/analysis/EqOptimizer.cpp
+    src/analysis/CandidateGenerator.cpp
     src/analysis/WavReader.cpp)
 target_include_directories(prism_analysis PUBLIC src)
 target_link_libraries(prism_analysis PUBLIC prism_core)
@@ -59,7 +61,8 @@ if(PRISM_BUILD_TESTS)
         tests/core/TestMain.cpp
         tests/analysis/TestTagger.cpp
         tests/analysis/TestAnalysis.cpp
-        tests/analysis/TestRealAudio.cpp)
+        tests/analysis/TestRealAudio.cpp
+        tests/analysis/TestCandidates.cpp)
     target_link_libraries(prism_analysis_tests PRIVATE prism_analysis)
     target_compile_definitions(prism_analysis_tests PRIVATE
         PRISM_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/resources/models/mtt_vgg.pqnn"

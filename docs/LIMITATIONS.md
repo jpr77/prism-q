@@ -22,12 +22,30 @@
 - Sonidos ajenos (un pájaro, un perro) se asignan a la clase más parecida con confianza baja (0,37–0,40).
 - El modelo MTT no conoce metales, piezas de batería, bajo, 808 ni pads: esas clases dependen de reglas
   acústicas. "Teclados" frente a "Piano" y "Guitarra acústica" frente a "eléctrica" son las distinciones más débiles.
-- Los indicadores son descriptivos ("+5 dB respecto a las bandas vecinas") y no juzgan contra un objetivo
-  por instrumento (eso es la Fase 3). El enmascaramiento entre pistas requiere la Fase 5.
+- Los indicadores son descriptivos ("+5 dB respecto a las bandas vecinas"). El enmascaramiento entre pistas
+  requiere la Fase 5.
 - El análisis de 20 s tarda 3–5 s en un núcleo; no bloquea el audio ni la interfaz.
 
+## Propuestas A/B/C (Fase 3)
+- **Nadie ha comparado todavía las propuestas a ciegas con oídos humanos.** Las intenciones por familia de
+  instrumento son reglas escritas a mano y los pesos del optimizador se fijaron con 13 grabaciones de
+  ejemplo y señales sintéticas. No hay evidencia de que suenen mejor que otras herramientas.
+- Las puntuaciones (claridad, naturalidad, equilibrio, transientes) son medidas sobre el espectro de largo
+  plazo y la curva, no una predicción perceptiva validada. "Transientes" es un indicador espectral (cuánto
+  se resta la zona de ataque frente al cuerpo en material percusivo); la protección real es la Fase 4.
+- La igualación de sonoridad se estima sobre el espectro analizado. Con la misma señal la diferencia medida
+  es 0,08 LU; si la pista cambia mucho respecto al fragmento analizado (otra sección), puede desviarse.
+- La sibilancia se trata con una campana estática; la versión dinámica llega en la Fase 4.
+- Aplicar una propuesta reemplaza las bandas existentes (se recupera con Deshacer).
+- Cuando la señal casi no necesita corrección, dos propuestas pueden quedar muy parecidas (A puede no
+  tener bandas); la interfaz lo indica.
+- En fase lineal, cambiar de propuesta requiere rediseñar el FIR en segundo plano, así que el cambio tarda
+  algo más que en fase mínima.
+- El resumen guardado del análisis tiene resolución de 1/6 oct: al reabrir un proyecto, las propuestas se
+  regeneran desde él y pueden diferir ligeramente de las calculadas justo después de analizar.
+
 ## Funciones de fases posteriores (no simuladas)
-- Tarjetas A/B/C, comparación a ciegas, modo Simple, EQ dinámica, comunicación entre instancias y referencias.
+- EQ dinámica, compensación de sonoridad medida en tiempo real, comunicación entre instancias y referencias.
 
 ## Plataforma
 - **El VST3 de Windows no se compiló en este entorno** (Linux sin MSVC). Se incluye un workflow de

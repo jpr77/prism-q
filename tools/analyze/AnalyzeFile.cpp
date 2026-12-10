@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "analysis/AnalysisEngine.h"
+#include "analysis/CandidateGenerator.h"
 #include "analysis/WavReader.h"
 
 using namespace prism::analysis;
@@ -46,5 +47,16 @@ int main (int argc, char** argv)
                  sp.centroidHz, sp.tiltDbPerOct, sp.devBass, sp.devLowMid, sp.devMid, sp.devPresence, sp.devSibilance, sp.devAir);
     for (const auto& f : res.findings)
         std::printf ("  [%.2f] %s\n", f.severity, f.text.c_str());
+
+    // Fase 3: propuestas A/B/C
+    const auto set = generateCandidates (suggestInputFrom (res, c.best));
+    std::printf ("  Propuestas (%.2f s, distancia mínima entre curvas %.2f dB):\n", set.processingSec, set.minDistanceDb);
+    for (const auto& cand : set.candidates)
+    {
+        std::printf ("   %s %-18s claridad %.2f natural %.2f equilibrio %.2f transientes %.2f  sonoridad %+.1f dB  ajuste %.2f dB  %d bandas\n",
+                     cand.key.c_str(), cand.name.c_str(), cand.scores.clarity, cand.scores.naturalness, cand.scores.balance,
+                     cand.scores.transients, cand.loudnessChangeDb, cand.fitRmsDb, cand.numBands);
+        std::printf ("      %s\n", cand.description.c_str());
+    }
     return 0;
 }

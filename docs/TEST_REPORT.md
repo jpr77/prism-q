@@ -103,3 +103,41 @@ ejecuciones reales.
 | Analyze sin reproducción en el DAW | mensaje claro, sin bloquearse |
 | Análisis de 20 s estéreo a 48 kHz (hilo de fondo) | 4,2 s |
 | pluginval nivel 10 con el análisis integrado | **SUCCESS** |
+
+# Fase 3 — Propuestas A/B/C
+
+Todas las cifras salen de ejecutar `ctest` (4/4 suites en verde) y pluginval en Linux el 10-12-2026.
+
+## Optimizador (`prism_analysis_tests`)
+| Prueba | Resultado |
+|---|---|
+| Reproducir una curva conocida (campana −6 dB @300 Hz Q 2, campana +3 dB @3 kHz, shelf +2 dB @9 kHz) | error RMS **0,14 dB** con 3 filtros; 1304 evaluaciones; 15 ms |
+| Mismo objetivo de 4 campanas con coste por filtro bajo / alto | 4 / 1 filtros (las penalizaciones actúan) |
+
+## Generador de propuestas
+| Caso | Resultado |
+|---|---|
+| Voz sintética con joroba de +6 dB @450 Hz y resonancia de +9 dB @1,3 kHz | A Natural −0,9 / −1,4 dB (2 bandas) · B Cálida −2,1 / −4,7 dB (4) · C Aire y presencia −3,7 / −4,2 dB (4) en 450 Hz / 1,3 kHz |
+| Distancia mínima entre propuestas (RMS ponderado por energía) | 1,03 dB |
+| Realce por debajo de 90 Hz en voz | ≤ 0,25 dB (solo falda de campanas) |
+| Determinismo (misma entrada, dos ejecuciones) | idéntico bit a bit |
+| Mezcla de ruido rosa limpio sin hallazgos | A Transparente: 0 bandas; C Energía: 2 bandas |
+| Estimación de sonoridad: campana +6 dB sobre la energía / al 50 % / lejos de la energía | +6,00 / +3,00 / +0,17 dB |
+| Tiempo de generación de las tres propuestas | 40–100 ms |
+
+En las 13 grabaciones de ejemplo (`prism_analyze`) las propuestas tardan 10–110 ms. Estas grabaciones
+se usaron para ajustar los pesos, así que no sirven como evaluación.
+
+## Integración en el plugin (`Proposals_CompareApplyUndoBlind`)
+| Medida | Resultado |
+|---|---|
+| Ruido rosa + resonancia de 1,3 kHz, analizado y forzado a "Voz femenina" | A: resonancia −1,5 dB · B: resonancia −5,8 dB, +3,7 dB @241 Hz · C: resonancia −5,6 dB, +2,1 dB sobre 3 kHz |
+| Sonoridad medida (BS.1770) al escuchar A/B/C frente al Original | −16,68 / −16,72 / −16,61 frente a −16,65 LUFS: peor diferencia **0,08 LU** |
+| Asignaciones en processBlock durante la comparación y los cambios de propuesta | **0** |
+| Aplicar B: bandas resultantes frente a la propuesta | idénticas |
+| Deshacer / Rehacer tras aplicar | 0 bandas / 2 bandas (una sola acción) |
+| Modo ciego: la posición elegida suena con la propuesta asignada; voto guardado y restaurado del proyecto | sí |
+| Propuestas regeneradas al abrir el proyecto | sí |
+| pluginval nivel 10 (Linux, sin pruebas de interfaz) | **SUCCESS** |
+
+No verificado: escucha humana de las propuestas, uso con ratón en Windows y en DAWs reales.

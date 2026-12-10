@@ -30,8 +30,8 @@ IrPackage* IrHandoff::tryAcquire() noexcept
 void IrHandoff::release() noexcept { state.store (Free, std::memory_order_release); }
 
 //==============================================================================
-DesignWorker::DesignWorker (params::Snapshotter& s, IrHandoff& h)
-    : juce::Thread ("PRISM Q design"), snapshot (s), handoff (h)
+DesignWorker::DesignWorker (params::Snapshotter& s, IrHandoff& h, const CompareSlots* cmp)
+    : juce::Thread ("PRISM Q design"), snapshot (s), handoff (h), compare (cmp)
 {
 }
 
@@ -73,6 +73,11 @@ void DesignWorker::designNow()
 
     BandArray bands {};
     snapshot.readBands (bands);
+    if (compare != nullptr)
+    {
+        float unused = 0.0f;
+        compare->read (bands, unused); // durante la comparación se diseña la curva que está sonando
+    }
     CurveModel curve;
     curve.set (bands, snapshot.intensity(), rate);
 

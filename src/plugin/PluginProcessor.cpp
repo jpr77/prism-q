@@ -10,7 +10,7 @@ PrismQAudioProcessor::PrismQAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       state (*this, &undo, "PRISMQ", params::createLayout()),
       snapshot (state),
-      worker (snapshot, handoff),
+      worker (snapshot, handoff, &compare),
       engine (handoff)
 {
     for (int b = 0; b < kMaxBands; ++b)
@@ -19,10 +19,12 @@ PrismQAudioProcessor::PrismQAudioProcessor()
     state.addParameterListener (params::kIntensity, this);
     state.addParameterListener (params::kPhaseMode, this);
     state.state.setProperty ("version", params::kStateVersion, nullptr);
+    analysis.onSummaryChanged = [this] (std::shared_ptr<const prism::AnalysisSummary> s) { proposals.regenerate (std::move (s)); };
 }
 
 PrismQAudioProcessor::~PrismQAudioProcessor()
 {
+    analysis.onSummaryChanged = nullptr;
     cancelPendingUpdate();
     worker.stop();
 }
@@ -67,6 +69,12 @@ void PrismQAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     controls.autoGain = snapshot.autoGain();
     controls.autoGainDb = worker.getAutoGainDb();
     controls.original = snapshot.original();
+
+    // Comparación A/B/C: la curva y la compensación vienen de las ranuras (sin bloqueos ni memoria nueva)
+    const int listening = compare.read (controls.bands, controls.compareGainDb);
+    controls.compare = listening != prism::CompareSlots::kOff;
+    if (controls.compare)
+        controls.original = listening == prism::CompareSlots::kOriginal;
 
     recorder.push (buffer); // entrada sin procesar, para el análisis (solo copia mientras se escucha)
 
@@ -115,6 +123,8 @@ void PrismQAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     copy.setProperty ("version", params::kStateVersion, nullptr);
     copy.removeChild (copy.getChildWithName ("ANALYSIS"), nullptr);
     copy.appendChild (analysis.toValueTree(), nullptr);
+    copy.removeChild (copy.getChildWithName ("PROPOSALS"), nullptr);
+    copy.appendChild (proposals.toValueTree(), nullptr);
     if (auto xml = copy.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -127,6 +137,10 @@ void PrismQAudioProcessor::setStateInformation (const void* data, int sizeInByte
             auto tree = juce::ValueTree::fromXml (*xml);
             const auto saved = tree.getChildWithName ("ANALYSIS").createCopy();
             tree.removeChild (tree.getChildWithName ("ANALYSIS"), nullptr);
+            const auto savedProposals = tree.getChildWithName ("PROPOSALS").createCopy();
+            tree.removeChild (tree.getChildWithName ("PROPOSALS"), nullptr);
+            proposals.listen (prism::CompareSlots::kOff);
+            proposals.fromValueTree (savedProposals);
             state.replaceState (tree);
             analysis.fromValueTree (saved);
             undo.clearUndoHistory();

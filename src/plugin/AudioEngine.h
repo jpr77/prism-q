@@ -21,6 +21,8 @@ struct EngineControls
     bool autoGain = false;
     float autoGainDb = 0.0f;
     bool original = false;
+    bool compare = false;        // comparación A/B/C/Original: ganancia = compensación de sonoridad
+    float compareGainDb = 0.0f;
 };
 
 class AudioEngine

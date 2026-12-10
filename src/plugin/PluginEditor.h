@@ -6,6 +6,7 @@
 #include "ui/BandPanel.h"
 #include "ui/EqGraph.h"
 #include "ui/LevelMeter.h"
+#include "ui/ProposalPanel.h"
 #include "ui/PrismLookAndFeel.h"
 
 class PrismQAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -35,9 +36,16 @@ private:
     prism::EqGraph graph;
     prism::BandPanel bandPanel;
     prism::AnalysisPanel analysisPanel;
-    juce::TextButton tabAnalysis { juce::String::fromUTF8 ("ANÁLISIS") }, tabBand { "BANDA" };
+    prism::ProposalPanel proposalPanel;
+    juce::TextButton tabProposals { "PROPUESTAS" }, tabAnalysis { juce::String::fromUTF8 ("ANÁLISIS") }, tabBand { "BANDA" };
+    juce::TextButton modeButton { "AVANZADO" };
     juce::Label instrumentChip;
-    void showTab (bool analysisTab);
+    enum class Tab { Proposals, Analysis, Band };
+    Tab currentTab = Tab::Proposals;
+    void showTab (Tab t);
+    void setSimpleMode (bool simple);
+    bool isSimpleMode() const;
+    void proposalsChanged();
     void analysisChanged();
     prism::LevelMeter inMeter, outMeter;
 

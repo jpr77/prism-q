@@ -144,6 +144,8 @@ namespace
         s->noiseFloor = sp.noiseFloorDbfs;
         s->stereo = sp.stereo;
         s->medianF0 = r.pitch.medianF0;
+        s->sampleRate = r.sampleRate;
+        s->percussiveRatio = sp.percussiveRatio;
         s->durationSec = r.durationSec;
         s->processingSec = r.processingSec;
         s->findings = r.findings;
@@ -172,6 +174,7 @@ void AnalysisController::finishAnalysis (std::shared_ptr<AnalysisResult> result)
         lastResult = result;
         summary = summarize (*result);
     }
+    if (onSummaryChanged) onSummaryChanged (getSummary());
     phase = Phase::Done;
     message = juce::String::fromUTF8 ("Análisis completado en ") + juce::String (result->processingSec, 1) + " s.";
     notify();
@@ -200,6 +203,7 @@ void AnalysisController::setOverride (std::optional<Instrument> instrument)
             s->findings = detectFindings (*lastResult, s->effective());
         summary = s;
     }
+    if (onSummaryChanged) onSummaryChanged (getSummary());
     notify();
 }
 
@@ -221,6 +225,8 @@ juce::ValueTree AnalysisController::toValueTree() const
     v.setProperty ("f0", s->medianF0, nullptr);
     v.setProperty ("duration", s->durationSec, nullptr);
     v.setProperty ("stereo", s->stereo, nullptr);
+    v.setProperty ("rate", s->sampleRate, nullptr);
+    v.setProperty ("percussive", s->percussiveRatio, nullptr);
     juce::StringArray alt, tags, freqs, dbs;
     for (auto& a : s->alternatives) alt.add (juce::String (instrumentKey (a.first)) + ":" + juce::String (a.second, 4));
     for (auto& t : s->tags) tags.add (juce::String (t.first) + ":" + juce::String (t.second, 4));
@@ -264,6 +270,7 @@ void AnalysisController::fromValueTree (const juce::ValueTree& v)
     s->lufs = v["lufs"]; s->lra = v["lra"]; s->peakDbfs = v["peak"]; s->crestDb = v["crest"];
     s->correlation = v["corr"]; s->width = v["width"]; s->noiseFloor = v["noise"]; s->medianF0 = v["f0"];
     s->durationSec = v["duration"]; s->stereo = v["stereo"];
+    s->sampleRate = v.getProperty ("rate", 48000.0); s->percussiveRatio = v.getProperty ("percussive", 0.0);
     for (auto& item : juce::StringArray::fromTokens (v["alternatives"].toString(), ",", ""))
         s->alternatives.push_back ({ instrumentFromKey (item.upToFirstOccurrenceOf (":", false, false).toStdString()),
                                      item.fromFirstOccurrenceOf (":", false, false).getDoubleValue() });
@@ -294,6 +301,7 @@ void AnalysisController::fromValueTree (const juce::ValueTree& v)
         summary = s;
         lastResult.reset(); // el resultado completo no se guarda; un nuevo Analyze lo regenera
     }
+    if (onSummaryChanged) onSummaryChanged (getSummary());
     phase = Phase::Done;
     message = juce::String::fromUTF8 ("Análisis restaurado del proyecto.");
     if (juce::MessageManager::existsAndIsCurrentThread())

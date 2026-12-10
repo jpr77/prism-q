@@ -206,7 +206,9 @@ void AudioEngine::processChunk (float* const* io, int numCh, int n, const Engine
     }
 
     // --- Ganancia de salida, Original y fundido de cambio de modo
-    const double targetGain = juce::Decibels::decibelsToGain ((double) c.outGainDb + (c.autoGain ? (double) c.autoGainDb : 0.0));
+    // Durante la comparación la salida y el auto gain no intervienen: solo la compensación a igual sonoridad.
+    const double targetGain = juce::Decibels::decibelsToGain (c.compare ? (double) c.compareGainDb
+                                                                         : (double) c.outGainDb + (c.autoGain ? (double) c.autoGainDb : 0.0));
     const double targetOriginal = c.original ? 1.0 : 0.0;
     const bool modeSwitching = c.mode != activeMode;
 

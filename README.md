@@ -2,13 +2,12 @@
 
 Ecualizador VST3 con análisis inteligente (en desarrollo por fases). Código, algoritmos e interfaz propios.
 
-**Estado: Fase 2 completa** — ecualizador paramétrico profesional y análisis inteligente: pulsa
-**ANALYZE** mientras suena la pista y PRISM Q identifica el instrumento (con confianza y corrección
-manual), mide sonoridad, dinámica, estéreo y ruido, y detecta resonancias, sibilancia, exceso de graves o
-de medios graves, dureza y falta de claridad o de aire. Las tres propuestas de ecualización A/B/C llegan
-en la Fase 3 (ver [ROADMAP.md](ROADMAP.md)).
+**Estado: Fase 3 completa** — pulsa **ANALYZE** mientras suena la pista: PRISM Q identifica el
+instrumento, mide la señal, detecta problemas y propone **tres ecualizaciones distintas (A/B/C)** con
+nombres adaptados al instrumento. Las escuchas a igual sonoridad frente al original, también a ciegas, y
+solo la que elijas pasa a las bandas (con deshacer). Ver [ROADMAP.md](ROADMAP.md) para las fases 4–7.
 
-![Interfaz Fase 2](docs/img/ui_phase2.png)
+![Interfaz Fase 3](docs/img/ui_phase3.png)
 
 ## Qué hace hoy
 - 24 bandas: Bell, Low Shelf, High Shelf, Low Cut, High Cut (6–96 dB/oct) y Notch.
@@ -57,6 +56,23 @@ Si faltan cabeceras X11 opcionales, usa `-DPRISM_LINUX_MINIMAL_X11=ON` y define 
    indicadores. En el gráfico se ven el espectro analizado (línea discontinua) y las resonancias (▼).
 4. Si el instrumento no es el correcto, elígelo en el desplegable: los indicadores se recalculan.
    Todo se guarda con el proyecto. El análisis se hace en tu equipo, sin conexión.
+
+## Propuestas A/B/C (Fase 3)
+1. Tras el análisis se abre la pestaña **PROPUESTAS** con tres tarjetas. A es la más prudente, B
+   equilibra y C añade carácter; los nombres dependen del instrumento (voz: Natural / Cálida / Aire y
+   presencia; bajo: Profundo / Equilibrado / Pegada; batería: Orgánico / Ajustado / Moderno; etc.).
+2. Pulsa una tarjeta (o las teclas **1**, **2**, **3**) para escucharla; **0** u **ORIGINAL** es la señal
+   sin procesar. Todas suenan a la misma sonoridad, así eliges por el timbre y no por el volumen.
+   **Esc** deja de comparar. Nada cambia en tus bandas mientras comparas.
+3. **A CIEGAS** baraja las propuestas como 1, 2 y 3 y oculta sus curvas hasta que eliges una.
+4. **APLICAR** (o **Intro**) copia la que suena a las bandas. Después puedes bajar o subir la
+   **INTENSIDAD** (0–150 %) o editar cada banda; **Ctrl+Z** vuelve a lo anterior.
+5. El botón **AVANZADO/SIMPLE** (arriba a la derecha) muestra u oculta la edición detallada.
+
+Las curvas salen de un optimizador numérico sobre el análisis; las intenciones por instrumento son reglas
+escritas a mano, no un modelo entrenado, y todavía no se han validado con pruebas de escucha ciegas.
+
+![Modo simple](docs/img/ui_phase3_simple.png)
 
 ## Uso del gráfico
 Doble clic crea una banda y doble clic sobre un nodo la elimina. Arrastra para mover el nodo, usa la rueda

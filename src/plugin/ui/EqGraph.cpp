@@ -173,8 +173,94 @@ void EqGraph::paint (juce::Graphics& g)
     drawGrid (g);
     drawSpectrum (g);
     drawAnalysisOverlay (g);
+    // Mientras suena una propuesta, la curva de las bandas no es la que se oye: se atenúa.
+    const bool comparingCandidate = processor.getCompare().selection() >= 1;
+    if (comparingCandidate) g.beginTransparencyLayer (0.3f);
     drawCurves (g);
     drawNodes (g);
+    if (comparingCandidate) g.endTransparencyLayer();
+    drawProposals (g);
+}
+
+void EqGraph::drawProposals (juce::Graphics& g)
+{
+    auto& props = processor.getProposals();
+    const auto set = props.getSet();
+    const int listening = props.getListening();
+    const bool hidden = props.isBlind() && ! props.isRevealed();
+    if (! set || hidden || (! showProposals && listening < 1))
+        return;
+
+    const double intensity = processor.getState().getRawParameterValue (params::kIntensity)->load() / 100.0;
+    if (set != proposalSet || intensity != proposalIntensity || plot != proposalPlot || dbRange != proposalRange)
+    {
+        proposalSet = set;
+        proposalIntensity = intensity;
+        proposalPlot = plot;
+        proposalRange = dbRange;
+        const double fs = processor.getSampleRate() > 0 ? processor.getSampleRate() : 48000.0;
+        std::vector<double> xs, fr;
+        for (float x = 0.0f; x <= plot.getWidth(); x += 2.0f)
+        {
+            xs.push_back (plot.getX() + x);
+            fr.push_back (freqForX (plot.getX() + x));
+        }
+        for (size_t k = 0; k < 3; ++k)
+        {
+            std::vector<BandParams> bands;
+            for (const auto& b : set->candidates[k].bands)
+                if (b.enabled) bands.push_back (b);
+            const auto db = analysis::responseDb (bands, fr, fs, intensity);
+            auto& p = proposalPaths[k];
+            p.clear();
+            for (size_t i = 0; i < xs.size(); ++i)
+            {
+                const float y = yForDb (juce::jlimit (-dbRange * 1.5f, dbRange * 1.5f, (float) db[i]));
+                i == 0 ? p.startNewSubPath ((float) xs[i], y) : p.lineTo ((float) xs[i], y);
+            }
+        }
+    }
+
+    const int activeCandidate = listening >= 1 ? props.candidateForDisplay (listening) : -1;
+    g.saveState();
+    g.reduceClipRegion (plot.toNearestInt());
+    for (int k = 0; k < 3; ++k)
+    {
+        if (k == activeCandidate) continue;
+        if (! showProposals) continue;
+        juce::Path dashed;
+        const float dashes[] { 5.0f, 4.0f };
+        juce::PathStrokeType (1.3f).createDashedStroke (dashed, proposalPaths[(size_t) k], dashes, 2);
+        g.setColour (theme::bandColour (k * 11 + 1).withAlpha (0.55f));
+        g.fillPath (dashed);
+    }
+    if (activeCandidate >= 0)
+    {
+        g.setGradientFill (theme::horizontalGradient (plot));
+        g.strokePath (proposalPaths[(size_t) activeCandidate], juce::PathStrokeType (3.0f));
+    }
+    // Etiquetas al final de cada curva
+    g.setFont (theme::font (12.0f, true));
+    for (int k = 0; k < 3; ++k)
+    {
+        if (! showProposals && k != activeCandidate) continue;
+        // Etiqueta en el punto de mayor corrección de la curva (donde más se distingue)
+        juce::Point<float> at;
+        float best = -1.0f;
+        juce::Path::Iterator it (proposalPaths[(size_t) k]);
+        const float zero = yForDb (0.0f);
+        while (it.next())
+            if (std::abs (it.y1 - zero) > best && it.x1 > plot.getX() + 40.0f && it.x1 < plot.getRight() - 40.0f)
+            {
+                best = std::abs (it.y1 - zero);
+                at = { it.x1, it.y1 };
+            }
+        const float dy = at.y <= zero ? -18.0f : 4.0f;
+        g.setColour (k == activeCandidate ? theme::text : theme::bandColour (k * 11 + 1));
+        g.drawText (juce::String::fromUTF8 (set->candidates[(size_t) k].key.c_str()),
+                    juce::Rectangle<float> (at.x - 8.0f + (float) (k - 1) * 14.0f, at.y + dy, 16.0f, 14.0f), juce::Justification::centred);
+    }
+    g.restoreState();
 }
 
 void EqGraph::drawGrid (juce::Graphics& g)
@@ -402,6 +488,7 @@ void EqGraph::mouseExit (const juce::MouseEvent&)
 
 void EqGraph::mouseDown (const juce::MouseEvent& e)
 {
+    if (! editable) return;
     const int hit = hitTestNode (e.position);
     if (e.mods.isPopupMenu())
     {
@@ -433,6 +520,7 @@ void EqGraph::mouseDown (const juce::MouseEvent& e)
 
 void EqGraph::mouseDrag (const juce::MouseEvent& e)
 {
+    if (! editable) return;
     if (dragging < 0)
         return;
     const float fine = e.mods.isShiftDown() ? 0.2f : 1.0f;
@@ -455,6 +543,7 @@ void EqGraph::mouseUp (const juce::MouseEvent&)
 
 void EqGraph::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (! editable) return;
     const int hit = hitTestNode (e.position);
     auto& undo = processor.getUndoManager();
     if (hit >= 0)
@@ -491,6 +580,7 @@ void EqGraph::mouseDoubleClick (const juce::MouseEvent& e)
 
 void EqGraph::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
+    if (! editable) return;
     const int hit = hitTestNode (e.position);
     const int b = hit >= 0 ? hit : selected;
     if (b < 0 || ! bands[(size_t) b].enabled)

@@ -13,6 +13,7 @@
 #include "core/CurveModel.h"
 #include "core/Fft.h"
 #include "analysis/WavReader.h"
+#include "analysis/Loudness.h"
 
 // ---------------- Contador global de asignaciones ----------------
 static thread_local bool gTrack = false; // solo cuenta asignaciones del hilo que procesa
@@ -475,7 +476,142 @@ void testAnalyzeFlow()
     std::printf ("    · Sin reproducción: \"%s\"\n", idle.getAnalysis().getMessage().toRawUTF8());
 }
 
-int renderUi (const juce::File& out, const char* wavPath)
+
+std::vector<float> pinkWithResonance (double fs, double sec, unsigned seed)
+{
+    std::vector<float> x ((size_t) (sec * fs));
+    juce::Random rng ((juce::int64) seed);
+    double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double w = rng.nextFloat() * 2.0 - 1.0;
+        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+        const double pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.06;
+        b6 = w * 0.115926;
+        x[i] = (float) (pink + 0.03 * std::sin (2.0 * juce::MathConstants<double>::pi * 1300.0 * (double) i / fs));
+    }
+    return x;
+}
+
+/** Procesa 'x' escuchando la posición indicada y devuelve la sonoridad integrada de la salida (LUFS). */
+double outputLufs (PrismQAudioProcessor& p, const std::vector<float>& x, double fs, long& allocs)
+{
+    juce::AudioBuffer<float> buf (2, 512);
+    juce::MidiBuffer midi;
+    std::vector<float> outL, outR;
+    for (size_t pos = 0; pos + 512 <= x.size(); pos += 512)
+    {
+        for (int i = 0; i < 512; ++i) { buf.setSample (0, i, x[pos + (size_t) i]); buf.setSample (1, i, x[pos + (size_t) i]); }
+        gAllocs = 0;
+        gTrack = true;
+        p.processBlock (buf, midi);
+        gTrack = false;
+        allocs += gAllocs.load();
+        if (pos > (size_t) fs) // descarta el primer segundo (transición suavizada)
+            for (int i = 0; i < 512; ++i) { outL.push_back (buf.getSample (0, i)); outR.push_back (buf.getSample (1, i)); }
+    }
+    return prism::analysis::measureLoudness (outL, outR, fs).integratedLufs;
+}
+
+void testProposals()
+{
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 512);
+    auto& props = p.getProposals();
+    const auto noise = pinkWithResonance (fs, 22.0, 11);
+    long allocs = 0;
+    p.getAnalysis().startListening();
+    feed (p, noise, {}, 512, allocs);
+    EXPECT (waitForAnalysis (p, 60000));
+    p.getAnalysis().setOverride (prism::analysis::Instrument::FemaleVocal);
+    EXPECT (props.waitForGeneration (10000));
+    pump (50);
+    auto set = props.getSet();
+    EXPECT (set != nullptr && set->valid);
+    if (! set) return;
+    metric ("Generación de las tres propuestas", 1000.0 * set->processingSec, "ms");
+    metric ("Distancia mínima entre propuestas", set->minDistanceDb, "dB");
+    for (const auto& c : set->candidates)
+        std::printf ("    · %s %s: %d bandas, sonoridad %+.2f dB — %s\n", c.key.c_str(), c.name.c_str(), c.numBands,
+                     c.loudnessChangeDb, c.description.c_str());
+    EXPECT (set->candidates[1].name == "Cálida");
+
+    // Igual sonoridad: cada propuesta suena (medido con BS.1770) como el Original
+    const auto test = pinkWithResonance (fs, 12.0, 23);
+    long listenAllocs = 0;
+    props.listen (prism::CompareSlots::kOriginal);
+    settle (p, 512);
+    const double ref = outputLufs (p, test, fs, listenAllocs);
+    metric ("Original", ref, "LUFS");
+    double worst = 0;
+    for (int s = 1; s <= 3; ++s)
+    {
+        props.listen (s);
+        settle (p, 512);
+        const double l = outputLufs (p, test, fs, listenAllocs);
+        const auto& c = set->candidates[(size_t) props.candidateForDisplay (s)];
+        std::printf ("    · %s: %.2f LUFS con compensación (sin ella cambiaría %+.2f dB)\n", c.key.c_str(), l, c.loudnessChangeDb);
+        worst = std::max (worst, std::abs (l - ref));
+    }
+    metric ("Peor diferencia de sonoridad frente al Original", worst, "LU");
+    EXPECT (worst < 0.5);
+    metric ("Asignaciones en processBlock durante la comparación", (double) listenAllocs, "");
+    EXPECT (listenAllocs == 0);
+
+    // Aplicar B: las bandas pasan a los parámetros, se deja de comparar y se puede deshacer
+    props.listen (2);
+    props.apply (2);
+    pump (300);
+    EXPECT (p.getCompare().selection() == prism::CompareSlots::kOff);
+    const auto applied = readBands (p);
+    const auto& cb = set->candidates[1].bands;
+    bool same = true;
+    for (int b = 0; b < kMaxBands; ++b)
+    {
+        same = same && applied[(size_t) b].enabled == cb[(size_t) b].enabled;
+        if (cb[(size_t) b].enabled)
+            same = same && applied[(size_t) b].type == cb[(size_t) b].type
+                   && std::abs (applied[(size_t) b].gainDb - cb[(size_t) b].gainDb) < 0.02
+                   && std::abs (std::log (applied[(size_t) b].freqHz / cb[(size_t) b].freqHz)) < 0.002;
+    }
+    EXPECT (same);
+    std::printf ("    · Propuesta B aplicada a las bandas: %s\n", same ? "idéntica" : "DIFERENTE");
+    p.getUndoManager().undo();
+    pump (300);
+    int onAfterUndo = 0;
+    for (const auto& b : readBands (p)) onAfterUndo += b.enabled ? 1 : 0;
+    EXPECT (onAfterUndo == 0);
+    p.getUndoManager().redo();
+    pump (300);
+    int onAfterRedo = 0;
+    for (const auto& b : readBands (p)) onAfterRedo += b.enabled ? 1 : 0;
+    EXPECT (onAfterRedo == set->candidates[1].numBands);
+    std::printf ("    · Deshacer: %d bandas activas · Rehacer: %d bandas activas\n", onAfterUndo, onAfterRedo);
+
+    // Comparación a ciegas: la posición mostrada suena con la propuesta asignada y el voto se guarda
+    props.setBlind (true);
+    props.listen (1);
+    const int hidden = props.candidateForDisplay (1);
+    EXPECT (p.getCompare().selection() == hidden + 1);
+    props.apply (1);
+    EXPECT (props.isRevealed());
+    EXPECT (props.getBlindVotes()[(size_t) hidden] == 1);
+    juce::MemoryBlock mb;
+    p.getStateInformation (mb);
+    PrismQAudioProcessor q;
+    q.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (50);
+    EXPECT (q.getProposals().getBlindVotes()[(size_t) hidden] == 1);
+    EXPECT (q.getProposals().waitForGeneration (10000));
+    pump (50);
+    EXPECT (q.getProposals().getSet() != nullptr);
+    std::printf ("    · Voto a ciegas guardado en el proyecto y propuestas regeneradas al cargarlo: %s\n",
+                 q.getProposals().getSet() != nullptr ? "sí" : "NO");
+}
+
+int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, bool simple = false)
 {
     PrismQAudioProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -501,9 +637,16 @@ int renderUi (const juce::File& out, const char* wavPath)
             p.getAnalysis().stopListening();
             waitForAnalysis (p, 60000);
             std::printf ("Análisis para la captura: %s\n", p.getAnalysis().getMessage().toRawUTF8());
+            p.getProposals().waitForGeneration (20000);
+            pump (100);
+            // Sin bandas previas: la captura muestra el flujo real (curva plana hasta aplicar una propuesta)
+            for (int b = 0; b < kMaxBands; ++b) setParam (p, params::bandId (b, "on"), 0.0f);
+            setParam (p, params::kAutoGain, 0.0f);
+            if (simple) p.getState().state.setProperty ("uiSimple", true, nullptr);
         }
     }
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    if (listenSlot >= 0) p.getProposals().listen (listenSlot);
     // Ruido rosado aproximado (filtro de Paul Kellet) para poblar el analizador
     juce::AudioBuffer<float> buf (2, 512);
     juce::MidiBuffer midi;
@@ -546,7 +689,8 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
 
     if (argc > 2 && juce::String (argv[1]) == "render")
-        return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : nullptr);
+        return renderUi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : nullptr,
+                         argc > 4 ? juce::String (argv[4]).getIntValue() : -1, argc > 5 && juce::String (argv[5]) == "simple");
 
     struct T { const char* name; void (*fn)(); };
     const T tests[] = {
@@ -559,6 +703,7 @@ int main (int argc, char** argv)
         { "ManyInstances_Cpu", testManyInstances },
         { "LongSession_NoAllocations", testNoAllocationsAndLongSession },
         { "Analysis_RecordAnalyzeRestore", testAnalyzeFlow },
+        { "Proposals_CompareApplyUndoBlind", testProposals },
     };
     for (auto& t : tests)
     {

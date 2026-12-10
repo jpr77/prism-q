@@ -112,3 +112,53 @@ Se probó Zig (clang + MinGW-w64, obtenido de PyPI). JUCE 9 rechaza MinGW de for
 (`juce_TargetPlatform.h`: "MinGW is not supported") y faltan cabeceras recientes de Direct2D y UIA.
 Parchear JUCE daría un binario poco fiable que no se puede probar aquí, así que el VST3 de Windows se
 compila con MSVC: con GitHub Actions (`.github/workflows/build.yml`) o en el PC con `build_windows.bat`.
+
+## Fase 3 — Propuestas A/B/C
+
+**D24 — Tres problemas de optimización distintos, no una curva escalada tres veces.**
+Cada propuesta tiene su propia curva objetivo, sus límites (realce/recorte máximo, número de filtros) y sus
+pesos. A (natural): corrige el 55 % de lo detectado, ±2,5/6 dB, ≤ 4 filtros y peso alto al daño tímbrico.
+B (equilibrio): 85 % de corrección y equilibra zonas que sobresalen, ±4/9 dB, ≤ 6 filtros. C (carácter):
+corrige y añade la intención tonal de la familia del instrumento, ±5/9 dB, ≤ 7 filtros. Si dos propuestas
+quedan a menos de 0,8 dB RMS (ponderado por la energía de la señal), se separan sus papeles hasta 3 veces;
+si la señal casi no necesita corrección, la interfaz lo dice en lugar de inventar diferencias.
+
+**D25 — Curva objetivo = hallazgos + equilibrio relativo + intención; nunca "aplanar".**
+Los hallazgos de la Fase 2 (resonancias, medios graves, graves, dureza, falta de presencia o aire,
+sibilancia) se convierten en formas de filtro. El equilibrio solo actúa sobre zonas que se separan más de
+2 dB de la forma amplia del propio espectro (mediana en ±1 oct), entre 60 Hz y 12 kHz, y rellena valles con
+prudencia (máx. +2 dB, solo 150 Hz–8 kHz) porque suelen ser timbre. Las intenciones por familia (p. ej. voz
+"Cálida": +1,5 dB en 220 Hz y −1 dB sobre 9 kHz) son **reglas escritas a mano**, documentadas en
+`CandidateGenerator.cpp`; se escalan según haya energía en esa zona, así no se realza lo que no suena.
+Ruido, saturación, compresión excesiva y fase no se "corrigen" con ecualización estática.
+
+**D26 — EQOptimizer: suma ponderada de costes con la respuesta exacta del filtro.**
+Coste = error ponderado por la energía (las resonancias detectadas pesan más) + ganancia por encima de una
+ganancia blanda + coste fijo por filtro + complejidad (segunda diferencia) + daño tímbrico (corrección
+donde la señal concentra energía) + campanas vecinas de signo opuesto + realce por debajo del suelo
+permitido (35 Hz; 90 Hz en instrumentos sin función de graves). Búsqueda: inserción voraz en el mayor
+residuo ponderado (campana o shelf), Nelder–Mead sobre (log f, ganancia, log Q) usando `designBand`,
+refinamiento por coordenadas, fusión de campanas vecinas y poda. Determinista, 20–200 ms por conjunto.
+
+**D27 — Comparación por ranuras sin bloqueo y a igual sonoridad estimada sobre la señal analizada.**
+Las tres curvas se copian a `CompareSlots` (doble banco, un atómico con banco + selección). Durante la
+comparación, el hilo de audio usa la curva de la ranura y sustituye la salida y el auto gain por la
+compensación −ΔL, donde ΔL es el cambio de sonoridad (ponderación K, BS.1770) de la curva sobre el espectro
+de largo plazo analizado, a la intensidad actual. "Original" es la señal sin procesar alineada en tiempo.
+Las transiciones usan el suavizado y los fundidos de la Fase 1 (sin saltos).
+
+**D28 — Aplicar copia la propuesta a las bandas como una sola acción deshacible y no toca la ganancia.**
+Las bandas se escriben a través del árbol de estado del APVTS, así quedan en una única transacción del
+UndoManager. Las bandas anteriores se reemplazan. No se modifica la salida ni se activa el auto gain
+(regla: no añadir procesos que el usuario no pidió): tras aplicar, el cambio de sonoridad de la curva se
+oye; la tarjeta lo muestra y AUTO GAIN puede compensarlo.
+
+**D29 — Comparación a ciegas: barajado, curvas ocultas y voto guardado.**
+Las propuestas se muestran como 1, 2 y 3 en orden aleatorio, sin nombres, descripciones ni curvas; al elegir
+una se aplica y se revela. Las elecciones se acumulan por propuesta en el proyecto. Es una ayuda para que el
+usuario decida sin sesgo, no una prueba auditiva formal (eso es la Fase 7).
+
+**D30 — Modo simple como preferencia de interfaz.**
+Oculta la edición de bandas, el análisis detallado, la fase y la salida; deja Analizar, las tres tarjetas,
+Original, A ciegas, Aplicar, intensidad y deshacer. Se guarda en el estado del plugin (no es un parámetro
+automatizable).

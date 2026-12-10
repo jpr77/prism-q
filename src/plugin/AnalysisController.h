@@ -25,6 +25,7 @@ struct AnalysisSummary
     std::vector<std::pair<std::string, float>> tags;                   // top 6 etiquetas del modelo
     double lufs = -144, lra = 0, peakDbfs = -144, crestDb = 0, correlation = 1, width = 0, noiseFloor = -144;
     double medianF0 = 0, durationSec = 0, processingSec = 0;
+    double sampleRate = 48000.0, percussiveRatio = 0; // Fase 3: entrada del generador de propuestas
     bool stereo = false;
     std::vector<analysis::Finding> findings;
     std::vector<analysis::Resonance> resonances;
@@ -57,6 +58,8 @@ public:
 
     /** Se llama en el hilo de mensajes cuando cambia la fase o el resumen. */
     std::function<void()> onChange;
+    /** Se llama (en cualquier hilo) cada vez que cambia el resumen: análisis nuevo, corrección o restauración. */
+    std::function<void (std::shared_ptr<const AnalysisSummary>)> onSummaryChanged;
 
     /** Para pruebas: espera a que termine un análisis en curso. */
     std::shared_ptr<const analysis::AnalysisResult> getLastResult() const;

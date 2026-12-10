@@ -6,8 +6,10 @@
 #include "AnalysisController.h"
 #include "AnalysisRecorder.h"
 #include "AudioEngine.h"
+#include "CompareSlots.h"
 #include "DesignWorker.h"
 #include "Parameters.h"
+#include "ProposalController.h"
 #include "SpectrumAnalyzer.h"
 
 class PrismQAudioProcessor final : public juce::AudioProcessor,
@@ -53,6 +55,8 @@ public:
     float getAutoGainDb() const noexcept { return worker.getAutoGainDb(); }
     prism::AnalysisController& getAnalysis() noexcept { return analysis; }
     prism::AnalysisRecorder& getRecorder() noexcept { return recorder; }
+    prism::ProposalController& getProposals() noexcept { return proposals; }
+    prism::CompareSlots& getCompare() noexcept { return compare; }
 
 private:
     void parameterChanged (const juce::String& id, float newValue) override;
@@ -62,11 +66,13 @@ private:
     juce::AudioProcessorValueTreeState state;
     prism::params::Snapshotter snapshot;
     prism::IrHandoff handoff;
+    prism::CompareSlots compare;
     prism::DesignWorker worker;
     prism::AudioEngine engine;
     prism::SpectrumAnalyzer analyzer;
     prism::AnalysisRecorder recorder;
     prism::AnalysisController analysis { recorder };
+    prism::ProposalController proposals { compare, state, [this] { worker.requestUpdate(); } };
     prism::EngineControls controls;
 
     // Camino de bypass del host: retardo igual a la latencia reportada

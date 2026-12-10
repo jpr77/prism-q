@@ -3,7 +3,7 @@
 using namespace prism;
 
 PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), graph (p), bandPanel (p), analysisPanel (p.getAnalysis()),
+    : AudioProcessorEditor (&p), processor (p), graph (p), bandPanel (p), analysisPanel (p.getAnalysis()), proposalPanel (p.getProposals(), p.getAnalysis()),
       inMeter (p.getEngine().inPeak, p.getTotalNumInputChannels(), "IN"),
       outMeter (p.getEngine().outPeak, p.getTotalNumOutputChannels(), "OUT")
 {
@@ -16,23 +16,35 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
     {
         auto& a = processor.getAnalysis();
         if (a.getPhase() == prism::AnalysisController::Phase::Listening) a.stopListening();
-        else if (a.getPhase() != prism::AnalysisController::Phase::Analyzing) a.startListening();
-        showTab (true);
+        else if (a.getPhase() != prism::AnalysisController::Phase::Analyzing)
+        {
+            processor.getProposals().listen (prism::CompareSlots::kOff);
+            a.startListening();
+        }
+        if (! isSimpleMode()) showTab (Tab::Analysis);
     };
     addAndMakeVisible (analyzeButton);
     instrumentChip.setFont (theme::font (13.0f, true));
     instrumentChip.setColour (juce::Label::textColourId, theme::turquoise);
     addAndMakeVisible (instrumentChip);
 
-    for (auto* t : { &tabAnalysis, &tabBand })
+    for (auto* t : { &tabProposals, &tabAnalysis, &tabBand })
     {
         t->setClickingTogglesState (false);
         addAndMakeVisible (*t);
     }
-    tabAnalysis.onClick = [this] { showTab (true); };
-    tabBand.onClick = [this] { showTab (false); };
+    tabProposals.onClick = [this] { showTab (Tab::Proposals); };
+    tabAnalysis.onClick = [this] { showTab (Tab::Analysis); };
+    tabBand.onClick = [this] { showTab (Tab::Band); };
     addChildComponent (analysisPanel);
+    addChildComponent (proposalPanel);
     processor.getAnalysis().onChange = [this] { analysisChanged(); };
+    processor.getProposals().onChange = [this] { proposalsChanged(); };
+
+    modeButton.setTooltip (theme::ui ("Modo simple: analizar, comparar las tres propuestas y aplicar. "
+                                      "Modo avanzado: además, edición de bandas, análisis detallado y opciones de fase."));
+    modeButton.onClick = [this] { setSimpleMode (! isSimpleMode()); };
+    addAndMakeVisible (modeButton);
 
     undoButton.onClick = [this] { processor.getUndoManager().undo(); };
     redoButton.onClick = [this] { processor.getUndoManager().redo(); };
@@ -84,7 +96,7 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
     statusLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (statusLabel);
 
-    graph.onSelectionChanged = [this] (int b) { bandPanel.setBand (b); if (b >= 0) showTab (false); };
+    graph.onSelectionChanged = [this] (int b) { bandPanel.setBand (b); if (b >= 0 && ! isSimpleMode()) showTab (Tab::Band); };
     addAndMakeVisible (graph);
     addAndMakeVisible (bandPanel);
     addAndMakeVisible (inMeter);
@@ -94,17 +106,49 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
     setResizeLimits (1000, 680, 2600, 1600);
     setSize (1240, 800);
     setWantsKeyboardFocus (true);
-    showTab (processor.getAnalysis().getSummary() != nullptr);
+    showTab (Tab::Proposals);
+    setSimpleMode (isSimpleMode());
     analysisChanged();
     startTimerHz (10);
 }
 
-void PrismQAudioProcessorEditor::showTab (bool analysisTab)
+void PrismQAudioProcessorEditor::showTab (Tab t)
 {
-    analysisPanel.setVisible (analysisTab);
-    bandPanel.setVisible (! analysisTab);
-    tabAnalysis.setToggleState (analysisTab, juce::dontSendNotification);
-    tabBand.setToggleState (! analysisTab, juce::dontSendNotification);
+    if (isSimpleMode()) t = Tab::Proposals;
+    currentTab = t;
+    proposalPanel.setVisible (t == Tab::Proposals);
+    analysisPanel.setVisible (t == Tab::Analysis);
+    bandPanel.setVisible (t == Tab::Band);
+    tabProposals.setToggleState (t == Tab::Proposals, juce::dontSendNotification);
+    tabAnalysis.setToggleState (t == Tab::Analysis, juce::dontSendNotification);
+    tabBand.setToggleState (t == Tab::Band, juce::dontSendNotification);
+    graph.setShowProposals (t == Tab::Proposals);
+}
+
+bool PrismQAudioProcessorEditor::isSimpleMode() const
+{
+    return (bool) processor.getState().state.getProperty ("uiSimple", false);
+}
+
+void PrismQAudioProcessorEditor::setSimpleMode (bool simple)
+{
+    processor.getState().state.setProperty ("uiSimple", simple, nullptr); // preferencia de interfaz, sin deshacer
+    modeButton.setButtonText (simple ? "SIMPLE" : "AVANZADO");
+    modeButton.setToggleState (simple, juce::dontSendNotification);
+    for (juce::Component* c : { (juce::Component*) &tabAnalysis, (juce::Component*) &tabBand, (juce::Component*) &tabProposals,
+                                (juce::Component*) &phaseBox, (juce::Component*) &autoGainButton, (juce::Component*) &outputLabel,
+                                (juce::Component*) &output })
+        c->setVisible (! simple);
+    graph.setEditable (! simple);
+    if (simple) graph.setSelectedBand (-1);
+    showTab (simple ? Tab::Proposals : currentTab);
+    resized();
+}
+
+void PrismQAudioProcessorEditor::proposalsChanged()
+{
+    proposalPanel.refresh();
+    graph.repaint();
 }
 
 void PrismQAudioProcessorEditor::analysisChanged()
@@ -123,9 +167,12 @@ void PrismQAudioProcessorEditor::analysisChanged()
                                 juce::dontSendNotification);
     else
         instrumentChip.setText ({}, juce::dontSendNotification);
-    if (phase == P::Done || phase == P::Error)
-        showTab (true);
+    if (phase == P::Error && ! isSimpleMode())
+        showTab (Tab::Analysis);
+    else if (phase == P::Done)
+        showTab (Tab::Proposals); // el flujo continúa con la comparación A/B/C
     analysisPanel.refresh();
+    proposalPanel.refresh();
     graph.repaint();
 }
 
@@ -133,6 +180,7 @@ PrismQAudioProcessorEditor::~PrismQAudioProcessorEditor()
 {
     stopTimer();
     processor.getAnalysis().onChange = nullptr;
+    processor.getProposals().onChange = nullptr;
     setLookAndFeel (nullptr);
 }
 
@@ -152,6 +200,8 @@ void PrismQAudioProcessorEditor::timerCallback()
     statusLabel.setText (s, juce::dontSendNotification);
     if (processor.getAnalysis().getPhase() == prism::AnalysisController::Phase::Analyzing)
         analysisPanel.repaint(); // animación de progreso
+    if (processor.getProposals().isGenerating())
+        proposalPanel.repaint();
 }
 
 bool PrismQAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
@@ -167,6 +217,29 @@ bool PrismQAudioProcessorEditor::keyPressed (const juce::KeyPress& k)
     {
         undo.redo();
         return true;
+    }
+    // Comparación: 0 = Original, 1/2/3 = propuestas, Esc = dejar de comparar, Intro = aplicar la que suena
+    auto& props = processor.getProposals();
+    if (! mods.isAnyModifierKeyDown() && props.getSet() != nullptr)
+    {
+        const int code = k.getKeyCode();
+        if (code >= '0' && code <= '3')
+        {
+            const int slot = code - '0';
+            props.listen (props.getListening() == slot ? prism::CompareSlots::kOff : slot);
+            showTab (Tab::Proposals);
+            return true;
+        }
+        if (k == juce::KeyPress::escapeKey && props.getListening() != prism::CompareSlots::kOff)
+        {
+            props.listen (prism::CompareSlots::kOff);
+            return true;
+        }
+        if (k == juce::KeyPress::returnKey && props.getListening() >= 1)
+        {
+            props.apply (props.getListening());
+            return true;
+        }
     }
     return false;
 }
@@ -207,28 +280,36 @@ void PrismQAudioProcessorEditor::resized()
     autoGainButton.setBounds (header.removeFromLeft (100));
     header.removeFromLeft (6);
     originalButton.setBounds (header.removeFromLeft (96));
+    modeButton.setBounds (header.removeFromRight (96));
+    header.removeFromRight (8);
     statusLabel.setBounds (header.reduced (8, 0));
 
-    auto bottom = r.removeFromBottom (214).reduced (14, 8);
+    auto bottom = r.removeFromBottom (isSimpleMode() ? 256 : 270).reduced (14, 8);
     auto meters = bottom.removeFromRight (90);
     inMeter.setBounds (meters.removeFromLeft (42));
     meters.removeFromLeft (6);
     outMeter.setBounds (meters);
     bottom.removeFromRight (10);
-    auto globals = bottom.removeFromRight (200);
+    auto globals = bottom.removeFromRight (isSimpleMode() ? 100 : 200);
     auto il = globals.removeFromLeft (100), ol = globals;
     intensityLabel.setBounds (il.removeFromTop (16));
     intensity.setBounds (il);
     outputLabel.setBounds (ol.removeFromTop (16));
     output.setBounds (ol);
     bottom.removeFromRight (10);
-    auto tabs = bottom.removeFromTop (26);
-    tabAnalysis.setBounds (tabs.removeFromLeft (100));
-    tabs.removeFromLeft (6);
-    tabBand.setBounds (tabs.removeFromLeft (80));
-    bottom.removeFromTop (4);
+    if (! isSimpleMode())
+    {
+        auto tabs = bottom.removeFromTop (26);
+        tabProposals.setBounds (tabs.removeFromLeft (112));
+        tabs.removeFromLeft (6);
+        tabAnalysis.setBounds (tabs.removeFromLeft (100));
+        tabs.removeFromLeft (6);
+        tabBand.setBounds (tabs.removeFromLeft (80));
+        bottom.removeFromTop (4);
+    }
     bandPanel.setBounds (bottom);
     analysisPanel.setBounds (bottom);
+    proposalPanel.setBounds (bottom);
 
     graph.setBounds (r.reduced (14, 0));
 }

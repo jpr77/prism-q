@@ -6,6 +6,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 
+#include "CompareSlots.h"
 #include "Parameters.h"
 
 namespace prism
@@ -40,7 +41,7 @@ private:
 class DesignWorker : private juce::Thread
 {
 public:
-    DesignWorker (params::Snapshotter& snapshot, IrHandoff& handoff);
+    DesignWorker (params::Snapshotter& snapshot, IrHandoff& handoff, const CompareSlots* compare = nullptr);
     ~DesignWorker() override;
 
     void configure (double sampleRate, int numChannels);
@@ -57,6 +58,7 @@ private:
     void designNow();
 
     params::Snapshotter& snapshot;
+    const CompareSlots* compare = nullptr;
     IrHandoff& handoff;
     std::atomic<double> fs { 48000.0 };
     std::atomic<int> channels { 2 };

@@ -1,6 +1,6 @@
 !!! WARNING: --validate is deprecated; use 'pluginval validate <plugin>' instead. It will be removed in a future version.
 Started validating: /home/claude/prism-q/build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3
-Random seed: 0x25bb51b
+Random seed: 0x4c8dd61
 Validation started
 Strictness level: 10
 -----------------------------------------------------------------
