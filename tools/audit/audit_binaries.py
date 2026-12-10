@@ -36,6 +36,8 @@ PERSONAL = {
 ALLOWED = [
     rb"/home/runner", rb"/Users/runner", rb"(?i)[A-Z]:\\\\?Users\\\\?runneradmin",
     rb"/Users/Shared",  # carpeta común del sistema en macOS (JUCE: commonApplicationDataDirectory)
+    # El compilador puede partir ese literal en inmediatos de 8 bytes: quedan "/Users/SH", "/Users/Share"…
+    rb"(?i)^/Users/s(h(a(r(ed?)?)?)?)?$",
     rb"(?i)@(juce\.com|roli\.com|steinberg\.de|apple\.com|xiph\.org|harfbuzz\.org|example\.com|w3\.org|gnu\.org)",
     rb"(?i)@(2x|3x)\.", rb"(?i)@\d+x\.png",
 ]

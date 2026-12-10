@@ -94,6 +94,7 @@ Ver `docs/LICENSING.md`. En resumen:
   GitHub): API no accesible (403). No se modificaron.
 - **Descarga de los artefactos de Actions** desde el entorno de desarrollo: bloqueada. Se auditaron dentro del
   propio CI.
+- **Cadenas `/Users/Sh…` en el binario de macOS:** son trozos del literal `/Users/Shared` de JUCE (carpeta común del sistema), partido por el compilador. Se comprobó en un build de diagnóstico y se añadió a la lista blanca de la auditoría.
 - **Imágenes Docker de gitleaks y TruffleHog:** fijadas por etiqueta, no por digest, porque el registro no es
   accesible desde el entorno.
 - **Prueba sin red en Windows y macOS:** solo análisis estático de importaciones.
