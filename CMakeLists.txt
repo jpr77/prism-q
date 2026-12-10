@@ -35,8 +35,36 @@ else()
     target_compile_options(prism_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# ---------------- Análisis (sin JUCE) ----------------
+add_library(prism_analysis STATIC
+    src/analysis/Pqnn.cpp
+    src/analysis/VggTagger.cpp
+    src/analysis/Resampler.cpp
+    src/analysis/Loudness.cpp
+    src/analysis/PitchTracker.cpp
+    src/analysis/SpectralAnalysis.cpp
+    src/analysis/ResonanceDetector.cpp
+    src/analysis/InstrumentClassifier.cpp
+    src/analysis/AnalysisEngine.cpp
+    src/analysis/WavReader.cpp)
+target_include_directories(prism_analysis PUBLIC src)
+target_link_libraries(prism_analysis PUBLIC prism_core)
+if(NOT MSVC)
+    target_compile_options(prism_analysis PRIVATE -Wall -Wextra -O3)
+endif()
+
 if(PRISM_BUILD_TESTS)
     enable_testing()
+    add_executable(prism_analysis_tests
+        tests/core/TestMain.cpp
+        tests/analysis/TestTagger.cpp
+        tests/analysis/TestAnalysis.cpp
+        tests/analysis/TestRealAudio.cpp)
+    target_link_libraries(prism_analysis_tests PRIVATE prism_analysis)
+    target_compile_definitions(prism_analysis_tests PRIVATE
+        PRISM_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/resources/models/mtt_vgg.pqnn"
+        PRISM_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    add_test(NAME analysis_tests COMMAND prism_analysis_tests)
     add_executable(prism_core_tests
         tests/core/TestMain.cpp
         tests/core/TestFilters.cpp
@@ -74,3 +102,6 @@ if(PRISM_BUILD_TESTS)
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/validation/run_validation.cmake)
     endif()
 endif()
+
+add_executable(prism_analyze tools/analyze/AnalyzeFile.cpp)
+target_link_libraries(prism_analyze PRIVATE prism_analysis)
