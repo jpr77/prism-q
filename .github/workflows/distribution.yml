@@ -76,8 +76,8 @@ jobs:
           retention-days: 7
 
   macos:
-    # Apple Silicon; se compila Universal (arm64 + x86_64) y la parte x86_64 se ejecuta con Rosetta 2.
-    runs-on: macos-14
+    # macos-15 (Apple Silicon; macos-14 ya no está disponible); se compila Universal (arm64 + x86_64) y la parte x86_64 se ejecuta con Rosetta 2.
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
