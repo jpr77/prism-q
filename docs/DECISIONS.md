@@ -106,3 +106,9 @@ lo informa en lugar de quedarse esperando.
 Se guardan el instrumento, la corrección manual, las medidas, los indicadores, las resonancias y la curva
 analizada. Para recalcular los indicadores con otro instrumento tras reabrir el proyecto hace falta volver
 a analizar.
+
+**D23 — Sin compilación cruzada a Windows desde Linux.**
+Se probó Zig (clang + MinGW-w64, obtenido de PyPI). JUCE 9 rechaza MinGW de forma explícita
+(`juce_TargetPlatform.h`: "MinGW is not supported") y faltan cabeceras recientes de Direct2D y UIA.
+Parchear JUCE daría un binario poco fiable que no se puede probar aquí, así que el VST3 de Windows se
+compila con MSVC: con GitHub Actions (`.github/workflows/build.yml`) o en el PC con `build_windows.bat`.

@@ -2,11 +2,13 @@
 
 Ecualizador VST3 con análisis inteligente (en desarrollo por fases). Código, algoritmos e interfaz propios.
 
-**Estado: Fase 1** — motor DSP profesional, ecualizador paramétrico de 24 bandas, interfaz y compilación VST3.
-El análisis automático, la clasificación de instrumentos y las propuestas A/B/C llegan en las Fases 2 y 3
-(ver [ROADMAP.md](ROADMAP.md)).
+**Estado: Fase 2 completa** — ecualizador paramétrico profesional y análisis inteligente: pulsa
+**ANALYZE** mientras suena la pista y PRISM Q identifica el instrumento (con confianza y corrección
+manual), mide sonoridad, dinámica, estéreo y ruido, y detecta resonancias, sibilancia, exceso de graves o
+de medios graves, dureza y falta de claridad o de aire. Las tres propuestas de ecualización A/B/C llegan
+en la Fase 3 (ver [ROADMAP.md](ROADMAP.md)).
 
-![Interfaz Fase 1](docs/img/ui_phase1.png)
+![Interfaz Fase 2](docs/img/ui_phase2.png)
 
 ## Qué hace hoy
 - 24 bandas: Bell, Low Shelf, High Shelf, Low Cut, High Cut (6–96 dB/oct) y Notch.
@@ -18,6 +20,9 @@ El análisis automático, la clasificación de instrumentos y las propuestas A/B
 
 ## Compilar en Windows 11 (x64)
 Requisitos: Visual Studio 2022 (carga de trabajo "Desarrollo para el escritorio con C++"), CMake ≥ 3.22 y Git.
+
+**Lo más sencillo:** doble clic en `build_windows.bat`. Compila, instala el VST3 y te indica dónde está la
+versión Standalone. A mano:
 
 ```bat
 git clone <este-repositorio> prism-q
@@ -43,6 +48,15 @@ cmake --build build && ctest --test-dir build
 ```
 Si faltan cabeceras X11 opcionales, usa `-DPRISM_LINUX_MINIMAL_X11=ON` y define en `CXXFLAGS`
 `-DJUCE_USE_XRANDR=0 -DJUCE_USE_XINERAMA=0 -DJUCE_USE_XCURSOR=0 -DJUCE_USE_XRENDER=0 -DJUCE_USE_XINPUT=0`.
+
+## Uso del análisis (Fase 2)
+1. Inserta PRISM Q en la pista y reproduce la sección más representativa.
+2. Pulsa **ANALYZE**. Escucha hasta reunir 15 s de señal (o 20 s grabados con al menos 5 s de señal);
+   pulsa de nuevo para analizar antes.
+3. En 3–5 s aparece el resultado en la pestaña **ANÁLISIS**: instrumento y confianza, medidas e
+   indicadores. En el gráfico se ven el espectro analizado (línea discontinua) y las resonancias (▼).
+4. Si el instrumento no es el correcto, elígelo en el desplegable: los indicadores se recalculan.
+   Todo se guarda con el proyecto. El análisis se hace en tu equipo, sin conexión.
 
 ## Uso del gráfico
 Doble clic crea una banda y doble clic sobre un nodo la elimina. Arrastra para mover el nodo, usa la rueda
