@@ -68,9 +68,23 @@
 - EQ dinámica, compensación de sonoridad medida en tiempo real, comunicación entre instancias, referencias y separación de fuentes.
 
 ## Plataforma
-- **El VST3 de Windows no se compiló en este entorno** (Linux sin MSVC). Se incluye un workflow de
-  GitHub Actions (`.github/workflows/build.yml`) que compila, prueba y publica el VST3 de Windows x64,
-  e instrucciones para compilar localmente con Visual Studio 2022.
+- Los binarios de Windows y macOS se compilan y prueban solo en GitHub Actions (este entorno es Linux).
 - No se ha probado todavía en REAPER, FL Studio, Ableton Live ni Cubase. Hacerlo requiere Windows.
 - La interfaz se verificó renderizándola sin pantalla (docs/img). La interacción con ratón no se ha
   probado en un host real.
+
+## Distribución (auditoría 2026-12-10)
+- **macOS sin notarizar**, solo con firma ad hoc. Gatekeeper bloquea el plugin descargado hasta que se quite la
+  cuarentena a mano. **Windows sin firma Authenticode.** Las dos firmas requieren certificados de pago que no se
+  han contratado.
+- **Sin licencia definida.** Mientras no la haya, nadie puede redistribuir legalmente PRISM Q, y no puede entrar
+  en el catálogo de Synkopa.
+- **El catálogo de Synkopa exige una Release pública.** El repositorio es privado y no tiene Releases.
+- **Pesos de musicnn:** el modelo se entrenó con datos CC BY-NC-SA. Para venta conviene una revisión legal
+  (ver docs/LICENSING.md).
+- **Comprobaciones offline:** solo se verifican sin red en Linux. En Windows y macOS la ausencia de red se
+  sustenta en el análisis estático (no hay APIs de red enlazadas) y en las tablas de importación auditadas.
+- **Imágenes Docker de gitleaks y TruffleHog:** se fijan por etiqueta de versión, no por digest. No se pudo
+  consultar el registro desde el entorno de desarrollo.
+- **pluginval con `--skip-gui-tests`** en CI: los runners no tienen pantalla real. El editor sí se abre y se
+  captura con el verificador de Synkopa (Xvfb) y en las pruebas de renderizado propias.

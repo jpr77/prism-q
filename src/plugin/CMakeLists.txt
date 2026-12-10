@@ -38,7 +38,9 @@ target_compile_definitions(prism_plugin_sources INTERFACE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    PRISM_BUILD_COMMIT="${PRISM_BUILD_COMMIT}"
+    PRISM_VERSION_STRING="${PROJECT_VERSION}")
 
 # En Linux (solo CI/pruebas) se pueden desactivar extensiones X11 cuyos headers no estén instalados.
 option(PRISM_LINUX_MINIMAL_X11 "Linux: desactivar Xrandr/Xinerama/Xcursor/Xrender y dispositivos de audio" OFF)
@@ -48,13 +50,20 @@ if(UNIX AND NOT APPLE AND PRISM_LINUX_MINIMAL_X11)
         JUCE_ALSA=0 JUCE_JACK=0)
 endif()
 
+# Audio Unit solo existe en macOS
+set(PRISM_PLUGIN_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND PRISM_PLUGIN_FORMATS AU)
+endif()
+
 juce_add_plugin(PrismQ
     COMPANY_NAME "PRISM Audio"
     PRODUCT_NAME "PRISM Q"
     BUNDLE_ID "com.prismaudio.prismq"
     PLUGIN_MANUFACTURER_CODE Prsm
     PLUGIN_CODE Prq1
-    FORMATS VST3 Standalone
+    FORMATS ${PRISM_PLUGIN_FORMATS}
+    AU_MAIN_TYPE kAudioUnitType_Effect
     VST3_CATEGORIES Fx EQ
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE

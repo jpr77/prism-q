@@ -1,0 +1,342 @@
+# Compilación de distribución: Windows x64, macOS Universal (arm64 + x86_64) y Linux x64, con pruebas,
+# pluginval, auval, auditoría de binarios, comprobación con el verificador de Synkopa y empaquetado final.
+# Solo se lanza a mano (workflow_dispatch) para controlar el gasto: en repositorios privados los minutos de
+# macOS cuentan x10 y los de Windows x2. NO publica ninguna Release: los paquetes quedan como artefactos.
+name: distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      synkopa_check:
+        description: "Ejecutar el verificador de Synkopa (Windows + Linux)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distribution-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  JUCE_TAG: "9.0.7"
+  JUCE_SHA: "ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a"
+  PLUGINVAL_TAG: "v1.0.4"
+  SYNKOPA_SHA: "5353f418e73fa3543596046e04690660f72bc7cd"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Python (validación SciPy)
+        run: python -m pip install -r tools/validation/requirements.txt
+      - name: JUCE
+        shell: bash
+        run: tools/ci/fetch_juce.sh
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DPRISM_BUILD_COMMIT=${{ github.sha }}
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: pluginval (strictness 10)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/fetch_pluginval.sh Windows
+          ./pv/pluginval.exe --strictness-level 10 --skip-gui-tests --validate "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3"
+      - name: Auditoría del binario
+        shell: bash
+        run: python tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/VST3" --commit ${{ github.sha }} --report audit-windows.txt
+      - name: Paquete
+        shell: bash
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python tools/audit/make_third_party_licenses.py third_party/JUCE THIRD-PARTY-LICENSES.txt
+          cp docs/install/windows.txt LEEME-INSTALACION.txt
+          python tools/ci/make_zip.py PRISM-Q-VST3-Windows-x64.zip "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3" \
+            LEEME-INSTALACION.txt THIRD-PARTY-LICENSES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-windows
+          path: |
+            PRISM-Q-VST3-Windows-x64.zip
+            audit-windows.txt
+            THIRD-PARTY-LICENSES.txt
+          retention-days: 7
+
+  macos:
+    # Apple Silicon; se compila Universal (arm64 + x86_64) y la parte x86_64 se ejecuta con Rosetta 2.
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Python (validación SciPy)
+        run: python -m pip install -r tools/validation/requirements.txt
+      - name: JUCE
+        run: tools/ci/fetch_juce.sh
+      - name: Configure (Universal)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DPython3_EXECUTABLE="$(which python)" -DPRISM_BUILD_COMMIT=${{ github.sha }}
+      - name: Build
+        run: cmake --build build --config Release --parallel 3
+      - name: Tests (arm64)
+        run: ctest --test-dir build --output-on-failure
+      - name: Tests del núcleo y del análisis en x86_64 (Rosetta 2)
+        run: |
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            (cd build && arch -x86_64 ./prism_core_tests && arch -x86_64 ./prism_analysis_tests)
+          else
+            echo "::warning::Rosetta 2 no está disponible en este runner: la parte x86_64 solo se ha compilado, no ejecutado"
+          fi
+      - name: Arquitecturas y firma ad hoc
+        run: |
+          A=build/src/plugin/PrismQ_artefacts/Release
+          for b in "$A/VST3/PRISM Q.vst3" "$A/AU/PRISM Q.component"; do
+            exe="$b/Contents/MacOS/PRISM Q"
+            archs=$(lipo -archs "$exe"); echo "$b: $archs"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "::error::$b no es Universal"; exit 1; }
+            otool -l "$exe" | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | grep -E "minos|version" | head -2
+            codesign --force --deep --sign - --timestamp=none "$b"
+            codesign --verify --deep --strict --verbose=2 "$b"
+          done
+      - name: pluginval VST3 y AU (strictness 10)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/fetch_pluginval.sh macOS
+          PV=./pv/pluginval.app/Contents/MacOS/pluginval
+          A=build/src/plugin/PrismQ_artefacts/Release
+          $PV --strictness-level 10 --skip-gui-tests --validate "$A/VST3/PRISM Q.vst3"
+          $PV --strictness-level 10 --skip-gui-tests --validate "$A/AU/PRISM Q.component"
+      - name: auval (arm64 y x86_64)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/src/plugin/PrismQ_artefacts/Release/AU/PRISM Q.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i "Prq1" || { echo "::error::el sistema no registra el AU"; exit 1; }
+          auval -strict -v aufx Prq1 Prsm
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 auval -strict -v aufx Prq1 Prsm; fi
+          rm -rf ~/Library/Audio/Plug-Ins/Components/"PRISM Q.component"
+      - name: Auditoría de los binarios
+        run: |
+          python tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/VST3" --commit ${{ github.sha }} --report audit-macos-vst3.txt
+          python tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/AU" --commit ${{ github.sha }} --report audit-macos-au.txt
+      - name: Paquetes
+        run: |
+          A=build/src/plugin/PrismQ_artefacts/Release
+          python tools/audit/make_third_party_licenses.py third_party/JUCE THIRD-PARTY-LICENSES.txt
+          for fmt in VST3 AU; do
+            s=stage-$fmt; mkdir -p $s
+            if [ $fmt = VST3 ]; then ditto --norsrc --noextattr --noqtn --noacl "$A/VST3/PRISM Q.vst3" "$s/PRISM Q.vst3"
+            else ditto --norsrc --noextattr --noqtn --noacl "$A/AU/PRISM Q.component" "$s/PRISM Q.component"; fi
+            cp docs/install/macos.txt $s/LEEME-INSTALACION.txt; cp THIRD-PARTY-LICENSES.txt $s/
+            (cd $s && ditto -c -k --norsrc --noextattr --noqtn --noacl . ../PRISM-Q-$fmt-macOS-Universal.zip)
+          done
+          unzip -l PRISM-Q-VST3-macOS-Universal.zip | tail -3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-macos
+          path: |
+            PRISM-Q-VST3-macOS-Universal.zip
+            PRISM-Q-AU-macOS-Universal.zip
+            audit-macos-*.txt
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-12 xvfb libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxext-dev libxrender-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev
+          python -m pip install -r tools/validation/requirements.txt
+      - name: JUCE
+        run: tools/ci/fetch_juce.sh
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-12 \
+            -DCMAKE_CXX_COMPILER=g++-12 -DPython3_EXECUTABLE="$(which python)" -DPRISM_BUILD_COMMIT=${{ github.sha }}
+      - name: Build
+        run: cmake --build build
+      - name: Tests sin red (unshare -n)
+        run: sudo unshare --net -- env PATH="$PATH" ctest --test-dir build --output-on-failure
+      - name: pluginval (strictness 10)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/fetch_pluginval.sh Linux
+          xvfb-run -a ./pv/pluginval --strictness-level 10 --skip-gui-tests --validate "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3"
+      - name: Auditoría del binario
+        run: python tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/VST3" --commit ${{ github.sha }} --report audit-linux.txt
+      - name: Paquete
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          strip --strip-unneeded "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3/Contents/x86_64-linux/PRISM Q.so"
+          python tools/audit/audit_binaries.py "build/src/plugin/PrismQ_artefacts/Release/VST3" --commit ${{ github.sha }} --report audit-linux-stripped.txt
+          python tools/audit/make_third_party_licenses.py third_party/JUCE THIRD-PARTY-LICENSES.txt
+          cp docs/install/linux.txt LEEME-INSTALACION.txt
+          python tools/ci/make_zip.py PRISM-Q-VST3-Linux-x64.zip "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3" \
+            LEEME-INSTALACION.txt THIRD-PARTY-LICENSES.txt
+          objdump -T "build/src/plugin/PrismQ_artefacts/Release/VST3/PRISM Q.vst3/Contents/x86_64-linux/PRISM Q.so" \
+            | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | sed 's/^/glibc mínima requerida: /'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-linux
+          path: |
+            PRISM-Q-VST3-Linux-x64.zip
+            audit-linux*.txt
+          retention-days: 7
+
+  synkopa-check:
+    # Verificador oficial del catálogo de Synkopa (synkopa-plugin-check), compilado desde un commit fijo de
+    # miskibin/synkopa. Solo lee el plugin; no envía nada a Synkopa.
+    if: inputs.synkopa_check
+    needs: [windows, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows-x64
+            exe: synkopa-plugin-check.exe
+            zip: PRISM-Q-VST3-Windows-x64.zip
+            art: dist-windows
+          - os: ubuntu-24.04
+            platform: linux-x64
+            exe: synkopa-plugin-check
+            zip: PRISM-Q-VST3-Linux-x64.zip
+            art: dist-linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: miskibin/synkopa
+          ref: ${{ env.SYNKOPA_SHA }}
+          path: synkopa
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: synkopa
+          key: plugin-check
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y xvfb openbox pkg-config libasound2-dev libdbus-1-dev
+          libxcb-util1 libxcb-cursor0 libxkbcommon-x11-0 libcairo2 libpango-1.0-0 libpangocairo-1.0-0
+          libfontconfig1 libfreetype6 libgl1 libglu1-mesa libegl1 libgtk-3-0t64 libsndfile1
+      - name: Build synkopa-plugin-check
+        run: cargo build --release -p wave-plugin-check --manifest-path synkopa/Cargo.toml
+      - if: runner.os == 'Windows'
+        name: OpenGL por software para editores (igual que el CI del catálogo)
+        shell: bash
+        run: |
+          url=https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          curl -sSfL -o "$RUNNER_TEMP/mesa.7z" "$url"
+          echo "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  $RUNNER_TEMP/mesa.7z" | sha256sum -c -
+          7z e -y -o"$PWD/synkopa/target/release" "$RUNNER_TEMP/mesa.7z" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.art }}
+          path: dist
+      - name: Verificar PRISM Q
+        shell: bash
+        run: |
+          mkdir -p stage out
+          python -c "import zipfile;zipfile.ZipFile('dist/${{ matrix.zip }}').extractall('unz')"
+          mv "unz/PRISM Q.vst3" stage/
+          [ "$RUNNER_OS" = "Linux" ] && chmod +x "stage/PRISM Q.vst3/Contents/x86_64-linux/PRISM Q.so"
+          checker="$PWD/synkopa/target/release/${{ matrix.exe }}"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            Xvfb :99 -screen 0 2560x1600x24 & export DISPLAY=:99; sleep 2; openbox & sleep 1
+          fi
+          set +e
+          "$checker" stage --json out/synkopa-${{ matrix.platform }}.json --screenshot out/synkopa-${{ matrix.platform }}.png --timeout 120
+          rc=$?
+          set -e
+          python -c "
+          import json; r=json.load(open('out/synkopa-${{ matrix.platform }}.json'))
+          print('Synkopa ${{ matrix.platform }}: estado =', r.get('status'))
+          for c in r.get('checks', []): print('  ', 'OK ' if c.get('ok') else ('AVISO' if c.get('warn') else 'FALLO'), c.get('check'), '-', c.get('detail',''))
+          " | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "código de salida del verificador: $rc (0 funciona, 1 problemas, 2 falla)"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: synkopa-${{ matrix.platform }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  package:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: in
+          merge-multiple: true
+      - name: Paquete final, hashes y verificación de commit
+        run: |
+          mkdir -p PRISM-Q-dist
+          cp in/PRISM-Q-*.zip in/THIRD-PARTY-LICENSES.txt PRISM-Q-dist/
+          mkdir -p PRISM-Q-dist/auditoria && cp in/audit-*.txt PRISM-Q-dist/auditoria/
+          # El commit auditado debe estar incrustado en cada binario empaquetado.
+          for z in PRISM-Q-dist/*.zip; do
+            rm -rf x && mkdir x && python3 -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall('x')" "$z"
+            python3 tools/audit/audit_binaries.py x --commit ${{ github.sha }} > /dev/null \
+              && echo "$(basename "$z"): commit ${{ github.sha }} presente, sin problemas" \
+              || { echo "::error::$(basename "$z") no supera la auditoría"; python3 tools/audit/audit_binaries.py x --commit ${{ github.sha }}; exit 1; }
+          done
+          rm -rf x
+          {
+            echo "PRISM Q $(grep -oP 'project\(PRISMQ VERSION \K[0-9.]+' CMakeLists.txt)"
+            echo "commit:      ${{ github.sha }}"
+            echo "workflow:    ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "JUCE:        $JUCE_TAG ($JUCE_SHA)"
+            echo "pluginval:   $PLUGINVAL_TAG"
+            echo "fecha (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "firma macOS: ad hoc (sin Developer ID ni notarización; ver LEEME-INSTALACION.txt)"
+          } > PRISM-Q-dist/BUILD_INFO.txt
+          (cd PRISM-Q-dist && sha256sum *.zip THIRD-PARTY-LICENSES.txt BUILD_INFO.txt > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cat PRISM-Q-dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PRISM-Q-distribucion-${{ github.sha }}
+          path: PRISM-Q-dist/
+          retention-days: 30

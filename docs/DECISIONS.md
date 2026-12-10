@@ -248,3 +248,38 @@ Fase 2 (limitación documentada).
 
 **D47 — Kit de escucha a ciegas a −23 LUFS.** Original y A/B/C barajados, FLAC de 24 bits sin dither, clave
 aparte. Mismo criterio de igualación que la literatura consultada para evitar el sesgo del volumen.
+
+## Auditoría de seguridad y distribución (2026-12-10)
+
+**D48 — Sin licencia hasta que decida el propietario.** El repositorio sigue sin archivo de licencia. Se recomienda
+AGPL-3.0-or-later (o freeware cerrado con JUCE Starter) en `docs/LICENSING.md`, pero no se aplica sin autorización.
+
+**D49 — Dependencias de CI fijadas por hash.** Las acciones se fijan por SHA de commit. JUCE se clona por tag y se
+verifica el SHA. pluginval se fija en v1.0.4 y se comprueba su SHA-256 contra el digest publicado por GitHub. Los
+contenedores de gitleaks y TruffleHog van por versión exacta. NumPy y SciPy se fijan con `==`. El verificador de
+Synkopa se compila desde un commit fijo.
+
+**D50 — Permisos mínimos.** Todos los workflows usan `permissions: contents: read` y `persist-credentials: false`.
+No se usa ningún secreto del repositorio. La distribución no publica Releases: solo deja artefactos con
+retención limitada.
+
+**D51 — Distribución bajo demanda.** `distribution.yml` solo se lanza a mano, porque en un repositorio privado una
+ejecución cuesta ~500 minutos facturables (macOS ×10). El CI de cada push sigue cubriendo solo Windows y Linux.
+
+**D52 — Binarios atribuibles y sin rutas personales.** El commit se incrusta en el binario (`PRISM_BUILD_COMMIT`,
+visible en el tooltip de estado). Las rutas de origen se reescriben con `-ffile-prefix-map`. En MSVC, la ruta del
+PDB queda reducida al nombre de archivo (`/PDBALTPATH:%_PDB%`). El `.so` de Linux se distribuye con `strip`.
+`tools/audit/audit_binaries.py` bloquea el empaquetado si encuentra secretos, correos o rutas de usuario, o si
+falta el commit.
+
+**D53 — macOS Universal con firma ad hoc.** arm64 y x86_64 van en un solo binario, con macOS 10.15 como mínimo.
+No se ha contratado el Apple Developer Program, así que no hay Developer ID ni notarización. Las instrucciones
+explican cómo quitar la cuarentena.
+
+**D54 — Linux en Ubuntu 22.04 con GCC 12.** Así el binario funciona con glibc ≥ 2.35. Las pruebas de Linux se
+ejecutan sin red (`unshare -n`) como prueba del funcionamiento offline.
+
+**D55 — El contador de asignaciones de las pruebas cubre `new(nothrow)`.** ASan detectó que `std::stable_sort`
+reservaba con `operator new(nothrow)` (no sustituido) y liberaba con nuestro `operator delete` (`free`). Esa mezcla
+de asignadores era un fallo del arnés de pruebas, no del plugin, pero dejaba esas asignaciones fuera del contador
+de las pruebas de "cero asignaciones". Ahora las variantes nothrow también se cuentan.

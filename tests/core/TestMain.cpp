@@ -36,6 +36,18 @@ void operator delete (void* p) noexcept { std::free (p); }
 void operator delete[] (void* p) noexcept { std::free (p); }
 void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+// Variantes nothrow: deben ir al mismo asignador que las anteriores (std::stable_sort, p. ej., usa
+// new(nothrow) para su búfer temporal y lo libera con delete); antes quedaban fuera del contador y ASan
+// detectaba la mezcla de asignadores.
+void* operator new (std::size_t n, const std::nothrow_t&) noexcept
+{
+    if (prismtest::trackAllocations().load (std::memory_order_relaxed))
+        prismtest::allocationCount().fetch_add (1, std::memory_order_relaxed);
+    return std::malloc (n == 0 ? 1 : n);
+}
+void* operator new[] (std::size_t n, const std::nothrow_t& t) noexcept { return operator new (n, t); }
+void operator delete (void* p, const std::nothrow_t&) noexcept { std::free (p); }
+void operator delete[] (void* p, const std::nothrow_t&) noexcept { std::free (p); }
 
 int main (int argc, char** argv)
 {

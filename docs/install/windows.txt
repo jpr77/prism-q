@@ -1,0 +1,15 @@
+PRISM Q — Instalación en Windows (VST3, x64)
+============================================
+
+1. Cierra tu DAW.
+2. Copia la carpeta "PRISM Q.vst3" completa en:
+       C:\Program Files\Common Files\VST3\
+   (hacen falta permisos de administrador para esa carpeta).
+3. Abre el DAW y vuelve a escanear los plugins VST3. PRISM Q aparece como "PRISM Audio > PRISM Q" (categoría EQ).
+
+Notas
+- El plugin no está firmado con un certificado de firma de código: Windows SmartScreen puede avisar al
+  descomprimir el .zip descargado de Internet. Puedes comprobar la integridad con SHA256SUMS.txt:
+      certutil -hashfile PRISM-Q-VST3-Windows-x64.zip SHA256
+- Funciona sin conexión. No envía audio ni datos a ningún servidor, no tiene telemetría ni licencias en línea.
+- Requisitos: Windows 10/11 de 64 bits y un host VST3 de 64 bits.

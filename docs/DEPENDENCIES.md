@@ -1,8 +1,11 @@
-# Dependencias y licencias (revisado 2026-12-09)
+# Dependencias y licencias (revisado 2026-12-10)
+
+Las licencias de lo que va dentro del binario y la recomendación de licencia están en `docs/LICENSING.md`. Los textos
+completos se generan en `THIRD-PARTY-LICENSES.txt` con cada compilación de distribución.
 
 | Dependencia | Versión | Licencia | Uso | Estado |
 |---|---|---|---|---|
-| JUCE | 8.0.15 (tag, 2026-07-21) | AGPLv3 **o** licencia JUCE (Starter gratis hasta 20 000 USD/año de ingresos; Indie/Pro de pago por encima) | Framework de plugin y UI | Integrado (`third_party/JUCE`) |
+| JUCE | 9.0.7 (commit ae9ad0d7…, verificado en CI) | AGPLv3 **o** licencia JUCE (Starter gratis hasta 20 000 USD/año de ingresos; Indie/Pro de pago por encima) | Framework de plugin y UI | Integrado (`third_party/JUCE`) |
 | VST3 SDK | 3.8.0 (incluido en JUCE) | MIT (desde VST 3.8, oct-2025) | Formato VST3 | Integrado |
 | ONNX Runtime | — | MIT | Inferencia | **No necesario en Fase 2**: la red se ejecuta con código C++ propio (ver D16) |
 | **musicnn MTT_vgg** (MTG-UPF) | 0.1.0 (PyPI) | ISC (código y pesos) | Etiquetado musical (50 etiquetas) | **Integrado** (`resources/models/mtt_vgg.pqnn`, 2,5 MB). Nota: entrenado con MagnaTagATune, cuyos audios son CC BY-NC-SA; la licencia de los pesos declarada por los autores es ISC. Revisión legal recomendada antes de vender |
@@ -23,3 +26,14 @@
 ## Herramientas de desarrollo (no se distribuyen)
 TensorFlow 2.22 + tf-keras, librosa 1.0.1, pyloudnorm y soundfile, instalados en `third_party/.venv` (dentro
 del proyecto) solo para exportar el modelo y generar referencias de paridad (`tools/model/export_mtt_vgg.py`).
+
+## Herramientas de CI (no se distribuyen)
+| Herramienta | Versión fijada | Licencia | Uso |
+|---|---|---|---|
+| actions/checkout, upload-artifact, download-artifact, setup-python | SHA de v7.0.1 / v7.0.2 / v8.0.2 / v7.1.0 | MIT | CI |
+| pluginval (Tracktion) | v1.0.4 + SHA-256 | GPL-3.0 (herramienta, no se enlaza) | Validación |
+| gitleaks | 8.30.1 (contenedor) | MIT | Búsqueda de secretos |
+| TruffleHog | 3.100.1 (contenedor) | AGPL-3.0 (herramienta, no se enlaza) | Búsqueda de secretos |
+| synkopa-plugin-check | miskibin/synkopa @ 5353f418 | AGPL-3.0 (herramienta, no se enlaza) | Verificación del catálogo |
+| detect-secrets (local) | 1.5.0 | Apache-2.0 | Auditoría local del historial |
+| NumPy / SciPy | 2.5.3 / 1.18.1 | BSD | Validación de filtros |

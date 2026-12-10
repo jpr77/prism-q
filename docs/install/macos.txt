@@ -1,0 +1,21 @@
+PRISM Q — Instalación en macOS (VST3 / Audio Unit, Universal: Apple Silicon + Intel)
+===================================================================================
+
+1. Cierra tu DAW.
+2. Copia el plugin en la carpeta de tu usuario (no requiere contraseña):
+       VST3:        ~/Library/Audio/Plug-Ins/VST3/PRISM Q.vst3
+       Audio Unit:  ~/Library/Audio/Plug-Ins/Components/PRISM Q.component
+   (En Finder: menú Ir > Ir a la carpeta… y pega la ruta).
+3. IMPORTANTE — Gatekeeper: esta compilación está firmada solo "ad hoc" y NO está notarizada por Apple
+   (eso requiere una cuenta de pago del Apple Developer Program, que no se ha contratado). Al descargar el .zip
+   desde Internet, macOS lo marca en cuarentena y el DAW puede negarse a cargarlo. Si confías en el origen
+   (comprueba antes el SHA-256 con SHA256SUMS.txt: `shasum -a 256 <archivo.zip>`), quita la cuarentena:
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"PRISM Q.vst3"
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"PRISM Q.component"
+4. Para el Audio Unit, si el DAW no lo ve: cierra sesión y vuelve a entrar, o ejecuta
+       killall -9 AudioComponentRegistrar
+   y en Logic Pro usa el Plug-in Manager para volver a escanearlo.
+
+Notas
+- macOS 10.15 o posterior. Un solo binario funciona nativo en Apple Silicon (arm64) y en Intel (x86_64).
+- Funciona sin conexión. No envía audio ni datos a ningún servidor, no tiene telemetría ni licencias en línea.

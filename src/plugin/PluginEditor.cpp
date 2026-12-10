@@ -96,6 +96,8 @@ PrismQAudioProcessorEditor::PrismQAudioProcessorEditor (PrismQAudioProcessor& p)
         l->setFont (theme::font (11.0f, true));
         addAndMakeVisible (*l);
     }
+    // Versión y commit exacto de esta compilación (permite comprobar que un binario corresponde al código auditado)
+    statusLabel.setTooltip (juce::String ("PRISM Q ") + PRISM_VERSION_STRING + " · build " + PRISM_BUILD_COMMIT);
     statusLabel.setColour (juce::Label::textColourId, theme::textDim);
     statusLabel.setFont (theme::font (12.0f));
     statusLabel.setJustificationType (juce::Justification::centredRight);

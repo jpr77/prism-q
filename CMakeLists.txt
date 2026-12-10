@@ -1,6 +1,26 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(PRISMQ VERSION 0.1.0 LANGUAGES C CXX)
+# macOS: versión mínima del sistema (se puede sobrescribir). Universal: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64".
+if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "macOS mínimo")
+endif()
+
+project(PRISMQ VERSION 0.5.0 LANGUAGES C CXX)
+
+# Distribución: el runtime de C++ de MSVC se enlaza de forma estática, así el VST3 no exige que el usuario tenga
+# instalado el Visual C++ Redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Privacidad de los binarios: las rutas del equipo de compilación no se incrustan (macros __FILE__, información
+# de depuración). En MSVC, la ruta del PDB (si lo hubiera) queda solo como nombre de archivo.
+if(MSVC)
+    add_link_options(/PDBALTPATH:%_PDB%)
+else()
+    add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=prism-q -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+endif()
+
+# Commit exacto de la compilación (lo fija la CI); queda incrustado en el plugin para verificar los artefactos.
+set(PRISM_BUILD_COMMIT "local" CACHE STRING "Commit de la compilación")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,8 +101,10 @@ if(PRISM_BUILD_PLUGIN)
         add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
     else()
         include(FetchContent)
+        # Fijado por commit (no solo por tag) para que la dependencia no pueda cambiar sin que se note.
+        # ae9ad0d7… = tag 9.0.7. El CI clona el tag y verifica este mismo SHA (.github/workflows).
         FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-                                  GIT_TAG 9.0.7 GIT_SHALLOW TRUE)
+                                  GIT_TAG ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a)
         FetchContent_MakeAvailable(JUCE)
     endif()
     add_subdirectory(src/plugin)

@@ -6,3 +6,38 @@ third_party/x11-headers/
 .vscode/
 __pycache__/
 third_party/.venv/
+
+# --- Credenciales y configuración privada (no deben versionarse nunca)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+secrets.*
+credentials*.json
+.netrc
+.claude/settings.local.json
+
+# --- Compilación, depuración y temporales
+*.pdb
+*.ilk
+*.dSYM/
+*.o
+*.obj
+*.log
+!docs/*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+compile_commands.json
+.idea/
+.cache/
+
+# --- Artefactos de distribución generados localmente
+dist/
+*.zip

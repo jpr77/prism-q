@@ -1,0 +1,14 @@
+PRISM Q — Instalación en Linux (VST3, x64)
+==========================================
+
+1. Cierra tu DAW.
+2. Copia la carpeta "PRISM Q.vst3" en:
+       ~/.vst3/            (solo tu usuario)
+   o   /usr/lib/vst3/      (todo el sistema, requiere sudo)
+3. Vuelve a escanear los plugins en el DAW (Reaper, Bitwig, Ardour, Synkopa…).
+
+Notas
+- Compilado en Ubuntu 22.04: requiere glibc 2.35 o posterior (Ubuntu 22.04+, Debian 12+, Fedora 36+…).
+- Dependencias del sistema: libfreetype6, libfontconfig1, libasound2 y un servidor X11 (o XWayland).
+- Comprueba la integridad con:  sha256sum -c SHA256SUMS.txt --ignore-missing
+- Funciona sin conexión. No envía audio ni datos a ningún servidor, no tiene telemetría ni licencias en línea.

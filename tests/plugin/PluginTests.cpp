@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <new>
 #include <random>
+#include <thread>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -31,6 +32,18 @@ void operator delete (void* p) noexcept { std::free (p); }
 void operator delete[] (void* p) noexcept { std::free (p); }
 void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+// Variantes nothrow: deben ir al mismo asignador que las anteriores (std::stable_sort, p. ej., usa
+// new(nothrow) para su búfer temporal y lo libera con delete); antes quedaban fuera del contador y ASan
+// detectaba la mezcla de asignadores.
+void* operator new (std::size_t n, const std::nothrow_t&) noexcept
+{
+    if (gTrack)
+        gAllocs.fetch_add (1, std::memory_order_relaxed);
+    return std::malloc (n == 0 ? 1 : n);
+}
+void* operator new[] (std::size_t n, const std::nothrow_t& t) noexcept { return operator new (n, t); }
+void operator delete (void* p, const std::nothrow_t&) noexcept { std::free (p); }
+void operator delete[] (void* p, const std::nothrow_t&) noexcept { std::free (p); }
 
 using namespace prism;
 
@@ -913,6 +926,99 @@ void testBandPassInPlugin()
     EXPECT (std::abs (at) < 0.1 && off < -18.0);
 }
 
+// ============================ Distribución ============================
+void testMonoAndStereo()
+{
+    // Mono → mono y estéreo → estéreo, a varias frecuencias de muestreo y tamaños de bloque
+    for (int channels : { 1, 2 })
+        for (double fs : { 44100.0, 96000.0 })
+            for (int block : { 64, 1024 })
+            {
+                PrismQAudioProcessor p;
+                juce::AudioProcessor::BusesLayout layout;
+                const auto set = channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
+                layout.inputBuses.add (set);
+                layout.outputBuses.add (set);
+                EXPECT (p.setBusesLayout (layout));
+                p.prepareToPlay (fs, block);
+                setBand (p, 0, FilterType::Bell, 1000.0f, 6.0f, 1.0f);
+                juce::AudioBuffer<float> buf (channels, block);
+                juce::MidiBuffer midi;
+                double peak = 0;
+                bool finite = true;
+                for (int pos = 0; pos < (int) fs; pos += block)
+                {
+                    for (int ch = 0; ch < channels; ++ch)
+                        for (int i = 0; i < block; ++i)
+                            buf.setSample (ch, i, 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * (pos + i) / fs));
+                    p.processBlock (buf, midi);
+                    if (pos > (int) fs / 2)
+                        for (int ch = 0; ch < channels; ++ch)
+                            for (int i = 0; i < block; ++i)
+                            {
+                                finite &= std::isfinite (buf.getSample (ch, i));
+                                peak = std::max (peak, (double) std::abs (buf.getSample (ch, i)));
+                            }
+                }
+                const double g = juce::Decibels::gainToDecibels (peak / 0.25);
+                std::printf ("    · %s %.0f Hz bloque %4d: +6 dB @1 kHz medido %+.3f dB\n", channels == 1 ? "mono   " : "estéreo", fs, block, g);
+                EXPECT (finite && std::abs (g - 6.0) < 0.05);
+            }
+}
+
+void testConcurrentAutomation()
+{
+    // El host automatiza parámetros desde otro hilo mientras el audio procesa: sin valores no finitos,
+    // sin asignaciones en el hilo de audio y con la salida acotada.
+    const double fs = 48000.0;
+    PrismQAudioProcessor p;
+    p.prepareToPlay (fs, 256);
+    setBand (p, 0, FilterType::Bell, 1000.0f, 0.0f, 1.0f);
+    setBand (p, 1, FilterType::LowCut, 40.0f, 0.0f, 0.7071f, 2);
+    std::atomic<bool> run { true };
+    std::thread host ([&]
+    {
+        juce::Random rng (3);
+        auto& st = p.getState();
+        const char* ids[] { "b01_freq", "b01_gain", "b01_q", "b02_freq", "intensity", "out_gain", "b01_type", "b01_active", "phase_mode" };
+        int k = 0;
+        while (run.load())
+        {
+            if (auto* prm = st.getParameter (ids[k % 9])) prm->setValueNotifyingHost (rng.nextFloat());
+            ++k;
+            if (k % 20 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        }
+    });
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer midi;
+    juce::Random noise (9);
+    bool finite = true;
+    double peak = 0;
+    long allocs = 0;
+    for (int blk = 0; blk < (int) (10 * fs / 256); ++blk)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 256; ++i) buf.setSample (ch, i, 0.1f * (noise.nextFloat() * 2.0f - 1.0f));
+        gAllocs = 0; gTrack = true;
+        p.processBlock (buf, midi);
+        gTrack = false; allocs += gAllocs.load();
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 256; ++i)
+            {
+                finite &= std::isfinite (buf.getSample (ch, i));
+                peak = std::max (peak, (double) std::abs (buf.getSample (ch, i)));
+            }
+        if (blk % 50 == 0) pump (1);
+    }
+    run = false;
+    host.join();
+    metric ("Automatización concurrente (10 s de audio): pico de salida", peak, "lin");
+    metric ("Asignaciones en processBlock", (double) allocs, "");
+    EXPECT (finite);
+    EXPECT (allocs == 0);
+    EXPECT (peak < 0.1 * std::pow (10.0, (30.0 * 1.5 + 24.0) / 20.0)); // entrada × ganancia máxima posible
+}
+
 int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, bool simple = false, juce::String variant = {})
 {
     PrismQAudioProcessor p;
@@ -1062,6 +1168,8 @@ int main (int argc, char** argv)
         { "Phase4_BandSolo", testAudition },
         { "Phase4_AutoGainOnSignal", testAutoGainOnSignal },
         { "Phase4_BandPass", testBandPassInPlugin },
+        { "Dist_MonoAndStereo", testMonoAndStereo },
+        { "Dist_ConcurrentAutomation", testConcurrentAutomation },
     };
     for (auto& t : tests)
     {
