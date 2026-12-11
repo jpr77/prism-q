@@ -136,7 +136,10 @@ Las pruebas cubren lo siguiente:
 | Linux x64, ejecución final | OK | OK | OK | OK | OK | OK | OK | OK |
 | Linux x64, 18 ejecuciones en total | OK | OK | OK | OK | OK | **2 fallos intermitentes** | | |
 
-El fallo intermitente del editor en Linux se describe en `docs/LIMITATIONS.md`.
+El fallo intermitente del editor en Linux venía de JUCE y se corrigió con un parche (D63). Tras el parche, en
+https://github.com/jpr77/prism-q/actions/runs/48819675563, el resultado es "works" en Windows y en Linux. En Linux también pasa la regresión determinista, que antes
+fallaba siempre. Los cuatro paquetes de esa ejecución pasaron la auditoría de binarios sin problemas: sin
+secretos, sin correos y sin rutas personales.
 
 **Hashes (SHA256SUMS.txt del artefacto final):**
 ```

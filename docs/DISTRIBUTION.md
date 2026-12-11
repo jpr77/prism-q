@@ -92,5 +92,5 @@ Nada de esto se ha hecho ni se ha enviado a Synkopa.
 
 **Resultado del verificador** (detalle en `docs/SECURITY_AUDIT.md`):
 - **Windows x64:** "works" en las 8 comprobaciones, en dos ejecuciones.
-- **Linux x64:** "works" en la ejecución final, pero el editor se cerró en 2 de 18 ejecuciones (error X11
-  intermitente, ver `docs/LIMITATIONS.md`). Hasta resolverlo, la compatibilidad en Linux **no está garantizada**.
+- **Linux x64:** "works" en las 8 comprobaciones y en la regresión X11, con el parche de JUCE D63
+  (https://github.com/jpr77/prism-q/actions/runs/48819675563). Antes del parche el editor se cerraba en 2 de 18 ejecuciones.

@@ -16,7 +16,7 @@ binarios de la base:
 | Plataforma | Resultado |
 |---|---|
 | Windows x64 | "works" en las 8 comprobaciones (scan, instantiate, audio, rates, state, editor, screenshot, teardown), en dos ejecuciones |
-| Linux x64 | "works" en la ejecución final, pero el editor se cerró en 2 de 18 ejecuciones (LIMITATIONS) |
+| Linux x64 | "works" en las 8 comprobaciones y en la regresión X11, con el parche D63. Antes, el editor se cerraba en 2 de 18 ejecuciones |
 
 Novedad de la v0.9.53: Synkopa acepta plugins **CLAP**. PRISM Q aún no se compila en CLAP.
 

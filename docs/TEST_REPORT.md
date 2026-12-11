@@ -263,3 +263,29 @@ Criterios de `DSP_SPEC.md`, fijados antes de medir:
 
 El escaneo de secretos de ese commit también fue correcto. macOS no se ha compilado en esta rama: lo hace el workflow
 `distribution`, que se lanza a mano por su coste.
+
+## Parche X11 de JUCE (D63) y distribución tras la Fase 6
+
+**Reproducción local** (`synkopa-plugin-check` @ 5353f418, Xvfb con `-noreset`, VST3 de Linux):
+
+| Servidor X | Sin parche | Con parche |
+|---|---|---|
+| Limpio | works | works |
+| Con `_KDE_NET_WM_WINDOW_TYPE_OVERRIDE` y sin `_NET_WM_WINDOW_TYPE` | **BadAtom, el editor se cierra** (código 2) | works (código 0) |
+
+`ctest` completo sin red con el parche: 4/4.
+
+**CI** (rama `fix-x11-badatom`, commit `9290109`, https://github.com/jpr77/prism-q/actions/runs/48819675563):
+- Windows, macOS (Universal) y Linux: `ctest` 4/4 y pluginval SUCCESS. En macOS, auval SUCCEEDED en arm64 y en
+  x86_64.
+- Synkopa: "works" en Windows y en Linux. La regresión X11 de Linux da código 0.
+- Auditoría de los cuatro paquetes: commit incrustado, sin problemas.
+- SHA-256:
+  - `PRISM-Q-VST3-Windows-x64.zip` `bec32dc0dbe14ed0925fb30f9a4b07c7517dd990a46eef8d129d4d3c01c246fd`
+  - `PRISM-Q-VST3-macOS-Universal.zip` `e67bec579c5d245a814a756b72a9a22a7530dd22049c4f7696c4fbd8fe89bad0`
+  - `PRISM-Q-AU-macOS-Universal.zip` `3b42f281939af686c7878ba8b3e9e560c42695557f7a46609f784afb385d57ed`
+  - `PRISM-Q-VST3-Linux-x64.zip` `233fec643c02466e1c18c3fe64dfea5e1bf97f5748f88b60d3aedb1927ec6e3a`
+- Paquete: `PRISM-Q-distribucion-92901090…` (artefacto 16543583252, sin Release pública).
+
+Antes del parche, la ejecución de distribución sobre `main` (`6f90b90`, run 48813058996) pasó en todo salvo en
+Synkopa Linux, donde el editor se cerró con `BadAtom`.
