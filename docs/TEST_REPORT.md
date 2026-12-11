@@ -253,3 +253,13 @@ Criterios de `DSP_SPEC.md`, fijados antes de medir:
   y una resonancia a 326 Hz que varían 5,0 y 3,4 dB más que la señal completa.
 - Las voces habladas, la batería y los instrumentos solistas siguen estáticos.
 - Es una medida objetiva, no una escucha.
+
+**CI en la rama** (commit `b0a1631`, https://github.com/jpr77/prism-q/actions/runs/48738362580):
+
+| Plataforma | ctest | pluginval strictness 10 | Auditoría del binario |
+|---|---|---|---|
+| Windows x64 | 4/4 | SUCCESS | sin problemas; commit incrustado |
+| Linux x64 | 4/4 sin red | SUCCESS | sin problemas; commit incrustado |
+
+El escaneo de secretos de ese commit también fue correcto. macOS no se ha compilado en esta rama: lo hace el workflow
+`distribution`, que se lanza a mano por su coste.

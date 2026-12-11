@@ -14,8 +14,9 @@
 - Resultados en `TEST_REPORT.md` §Fase 6.
 
 ## Siguiente tarea concreta
-1. Revisar el resultado del CI (Windows y Linux) en la rama. Si todo está bien y el propietario lo aprueba,
-   fusionar en `main` y lanzar `distribution` (macOS, unos 300 minutos facturables, ver el coste).
+1. El CI de la rama (Windows y Linux) está en verde (ejecución 48738362580). Con la aprobación del propietario:
+   fusionar en `main` y lanzar `distribution` (macOS, unos 300 minutos facturables; en diciembre quedan unos 350
+   de los 2000 gratuitos, según la estimación).
 2. **Fase 6, v1.1:**
    - sidechain externo (bus de entrada auxiliar del plugin; probar en pluginval y en Synkopa);
    - expansión descendente (modo "por debajo");
