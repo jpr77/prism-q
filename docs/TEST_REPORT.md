@@ -205,3 +205,51 @@ Cifras de la ejecución real del 10-12-2026 (Linux). Detalle del banco en `docs/
 
 No detectado todavía (ambas versiones): dureza y brillo como realces anchos, y una resonancia que coincide con
 armónicos de la melodía en la mitad de las notas.
+
+
+## Fase 6 — EQ dinámico (11-12-2026, rama `fase6-dynamic-eq`, Linux x86_64, GCC 13, Release, `ctest` sin red)
+
+`ctest` 4/4. Recuento por suite:
+
+| Suite | Pruebas |
+|---|---|
+| Núcleo | 26 (+8 de dinámica) |
+| Análisis | 28 (+4) |
+| Plugin | 39 (+3) |
+
+pluginval strictness 10 sin red: SUCCESS.
+
+Criterios de `DSP_SPEC.md`, fijados antes de medir:
+
+| Criterio | Medido | Resultado |
+|---|---|---|
+| 1. Dinámica desactivada = camino de la Fase 5 | igual bit a bit | OK |
+| 1. Por debajo del umbral = estática | diferencia 0 (exacta) | OK (< −120 dBFS) |
+| 2. Computador de ganancia (27 casos: 3 fs × 3 ratios × 3 rangos) | error máx. 0,004 dB; detector 0,021 dB | OK (< 0,1 dB) |
+| 3. Balística: ataque 5/20/50 ms | 5/20/50 ms | OK (±25 %) |
+| 3. Balística: liberación 100/400/1000 ms | 95/379/918 ms | OK (±25 %) |
+| 4. Sin clics (ataque 1 ms, escalón de 24 dB) | energía > 8 kHz −5,66 dB, frente a −5,68 dB sin dinámica | OK (+0,01 dB) |
+| 5. Estabilidad con automatización extrema | finita; cola de −14,8 dBFS a 0 en 10 s | OK (D57) |
+| 6. Invariancia al bloque (1/64/512/4096) | diferencia 0 | OK |
+| 7. Asignaciones; CPU con 24 Bell dinámicas estéreo @48 kHz | 0; 1,47 % de un núcleo (estáticas: 0,67 %) | OK (< 5 %) |
+| 8. Plugin: Bell dinámica a −12 dBFS, umbral −30, rango −8 | −8,00 dB en 1 kHz; −0,00 dB en 5 kHz; 0,00 con umbral 0 | OK |
+| 8. Proyecto de la Fase 3 sobre una instancia con dinámica | 0 bandas dinámicas, valores por defecto | OK (D60) |
+| 8. Estado y propuestas guardadas | ida y vuelta exacta; banda estática en el formato antiguo de 7 campos | OK |
+
+**Automatización** (`TestDynamicsAdvisor`, verificada procesando el audio con el motor real):
+
+| Caso | Resultado |
+|---|---|
+| Sibilancia intermitente (6,5 kHz, 150 ms de cada segundo) | Se vuelve dinámica (umbral −25,4 dBFS, rango −6). En la zona: **−4,94 dB con el problema y −0,00 dB sin él**. La banda estática equivalente recorta −4,97 y −2,68 dB |
+| El mismo problema constante (p90 − p50 = 1,3 dB) | Sigue estática |
+| Sin hallazgo asociado, o resonancia persistente (0,9) | Sigue estática |
+| Resonancia ocasional (0,3) | Dinámica |
+| Realces y cortes | Nunca se vuelven dinámicos |
+| Coste del perfil de nivel, 20 s estéreo a 48 kHz | 0,14 s |
+
+**Banco con grabaciones reales** (`docs/BENCH_PHASE6.md`):
+- Las propuestas estáticas son idénticas a las de la Fase 5 (las 118 filas).
+- Con el perfil de nivel, solo 1 de 17 grabaciones recibe bandas dinámicas: una mezcla, con sibilancia a 7,3 kHz
+  y una resonancia a 326 Hz que varían 5,0 y 3,4 dB más que la señal completa.
+- Las voces habladas, la batería y los instrumentos solistas siguen estáticos.
+- Es una medida objetiva, no una escucha.

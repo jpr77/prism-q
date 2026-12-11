@@ -21,6 +21,8 @@ namespace
         in.percussiveRatio = s.percussiveRatio;
         in.medianF0 = s.medianF0;
         in.confidence = s.userOverride ? 1.0 : s.confidence;
+        in.levelProfile = s.levelProfile;
+        in.resonances = s.resonances;
         return in;
     }
 
@@ -32,7 +34,12 @@ namespace
                && (a.type != FilterType::LowCut && a.type != FilterType::HighCut ? true : a.slope == b.slope)
                && std::abs (std::log (a.freqHz / b.freqHz)) < 0.005
                && (! typeHasGain (a.type) || std::abs (a.gainDb - b.gainDb) < 0.05)
-               && std::abs (std::log (a.q / b.q)) < 0.01;
+               && std::abs (std::log (a.q / b.q)) < 0.01
+               && a.dynamic == b.dynamic
+               && (! a.dynamic || (std::abs (a.dynThresholdDb - b.dynThresholdDb) < 0.05 && std::abs (a.dynRangeDb - b.dynRangeDb) < 0.05
+                                   && std::abs (std::log (a.dynRatio / b.dynRatio)) < 0.01
+                                   && std::abs (std::log (a.dynAttackMs / b.dynAttackMs)) < 0.01
+                                   && std::abs (std::log (a.dynReleaseMs / b.dynReleaseMs)) < 0.01));
     }
 } // namespace
 
@@ -45,7 +52,12 @@ juce::String bandsToString (const BandArray& bands)
         if (! p.enabled) continue;
         parts.add (juce::String (b) + ":" + juce::String ((int) p.type) + ":" + juce::String (p.freqHz, 3) + ":"
                    + juce::String (p.gainDb, 3) + ":" + juce::String (p.q, 4) + ":" + juce::String (p.slope) + ":"
-                   + juce::String ((int) p.placement));
+                   + juce::String ((int) p.placement)
+                   // Fase 6: los campos dinámicos solo se escriben si la banda es dinámica (formato antiguo intacto).
+                   + (p.dynamic ? ":1:" + juce::String (p.dynThresholdDb, 2) + ":" + juce::String (p.dynRangeDb, 3) + ":"
+                                      + juce::String (p.dynRatio, 3) + ":" + juce::String (p.dynAttackMs, 3) + ":"
+                                      + juce::String (p.dynReleaseMs, 2)
+                                : juce::String()));
     }
     return parts.joinIntoString (";");
 }
@@ -56,7 +68,7 @@ BandArray bandsFromString (const juce::String& s)
     for (const auto& part : juce::StringArray::fromTokens (s, ";", ""))
     {
         const auto f = juce::StringArray::fromTokens (part, ":", "");
-        if (f.size() != 7) continue;
+        if (f.size() != 7 && f.size() != 13) continue;
         const int b = f[0].getIntValue();
         if (b < 0 || b >= kMaxBands) continue;
         auto& p = out[(size_t) b];
@@ -67,6 +79,15 @@ BandArray bandsFromString (const juce::String& s)
         p.q = f[4].getDoubleValue();
         p.slope = juce::jlimit (0, kSlopeCount - 1, f[5].getIntValue());
         p.placement = (Placement) juce::jlimit (0, (int) Placement::Count - 1, f[6].getIntValue());
+        if (f.size() == 13 && f[7].getIntValue() == 1)
+        {
+            p.dynamic = true;
+            p.dynThresholdDb = juce::jlimit (kMinDynThresholdDb, kMaxDynThresholdDb, f[8].getDoubleValue());
+            p.dynRangeDb = juce::jlimit (-kMaxDynRangeDb, kMaxDynRangeDb, f[9].getDoubleValue());
+            p.dynRatio = juce::jlimit (kMinDynRatio, kMaxDynRatio, f[10].getDoubleValue());
+            p.dynAttackMs = juce::jlimit (kMinDynAttackMs, kMaxDynAttackMs, f[11].getDoubleValue());
+            p.dynReleaseMs = juce::jlimit (kMinDynReleaseMs, kMaxDynReleaseMs, f[12].getDoubleValue());
+        }
     }
     return out;
 }
@@ -315,6 +336,15 @@ void ProposalController::writeBand (int b, const BandParams& p)
         setParam (params::bandId (b, "slope"), (float) p.slope);
         setParam (params::bandId (b, "place"), (float) p.placement);
         setParam (params::bandId (b, "active"), 1.0f);
+        setParam (params::bandId (b, "dyn"), p.dynamic ? 1.0f : 0.0f);
+        if (p.dynamic)
+        {
+            setParam (params::bandId (b, "thr"), (float) p.dynThresholdDb);
+            setParam (params::bandId (b, "range"), (float) p.dynRangeDb);
+            setParam (params::bandId (b, "ratio"), (float) p.dynRatio);
+            setParam (params::bandId (b, "att"), (float) p.dynAttackMs);
+            setParam (params::bandId (b, "rel"), (float) p.dynReleaseMs);
+        }
     }
     setParam (params::bandId (b, "on"), p.enabled ? 1.0f : 0.0f);
 }

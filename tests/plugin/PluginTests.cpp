@@ -926,6 +926,97 @@ void testBandPassInPlugin()
     EXPECT (std::abs (at) < 0.1 && off < -18.0);
 }
 
+
+// ============================ Fase 6: EQ dinámico ============================
+void setDyn (PrismQAudioProcessor& p, int b, float thr, float range, float ratio = 4.0f, float att = 5.0f, float rel = 100.0f)
+{
+    setParam (p, params::bandId (b, "dyn"), 1.0f);
+    setParam (p, params::bandId (b, "thr"), thr);
+    setParam (p, params::bandId (b, "range"), range);
+    setParam (p, params::bandId (b, "ratio"), ratio);
+    setParam (p, params::bandId (b, "att"), att);
+    setParam (p, params::bandId (b, "rel"), rel);
+}
+
+void testDynamicBandInPlugin()
+{
+    // Seno de -12 dBFS en el centro de una Bell dinámica (umbral -30, rango -8, ratio 4): exceso 18 dB → 13,5 dB,
+    // limitado por el rango → -8 dB. Fuera de la banda (5 kHz) el detector apenas ve señal → sin cambio.
+    PrismQAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    setBand (p, 0, FilterType::Bell, 1000.0f, 0.0f, 2.0f);
+    setDyn (p, 0, -30.0f, -8.0f);
+    settle (p, 512);
+    const double at = sineGainDb (p, 48000.0, 1000.0, 512);
+    const double away = sineGainDb (p, 48000.0, 5000.0, 512);
+    // Umbral alto: el mismo seno ya no lo supera → la banda vuelve a su ganancia estática (0 dB)
+    setParam (p, params::bandId (0, "thr"), 0.0f);
+    settle (p, 512);
+    const double quiet = sineGainDb (p, 48000.0, 1000.0, 512);
+    std::printf ("    · Bell dinámica 1 kHz: %+.2f dB en 1 kHz (esperado -8), %+.2f dB en 5 kHz, %+.2f dB con umbral 0 dBFS\n", at, away, quiet);
+    EXPECT (std::abs (at + 8.0) < 0.15);
+    EXPECT (std::abs (away) < 0.5);
+    EXPECT (std::abs (quiet) < 0.05);
+
+    // Fase lineal (v1): solo la parte estática (documentado en LIMITATIONS)
+    setParam (p, params::bandId (0, "thr"), -30.0f);
+    setParam (p, params::kPhaseMode, 1.0f);
+    pump (400);
+    settle (p, 512);
+    for (int i = 0; i < 20; ++i) processSilence (p, 10, 512);
+    const double lin = sineGainDb (p, 48000.0, 1000.0, 512);
+    std::printf ("    · La misma banda en fase lineal: %+.2f dB (solo parte estática)\n", lin);
+    EXPECT (std::abs (lin) < 0.2);
+}
+
+void testLegacyStateClearsDynamics()
+{
+    // Una instancia con dinámica activada que abre una sesión antigua debe quedar con la dinámica desactivada y
+    // valores por defecto (JUCE conservaría el valor actual de un parámetro que el estado no contiene).
+    PrismQAudioProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    for (int b = 0; b < 4; ++b)
+        setDyn (p, b, -50.0f, 12.0f, 20.0f, 150.0f, 1500.0f);
+    juce::MemoryBlock mb;
+    EXPECT (juce::File (PRISM_TEST_DATA_DIR "/state_phase3.bin").loadFileAsData (mb));
+    p.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (50);
+    int dynOn = 0;
+    for (int b = 0; b < kMaxBands; ++b)
+        dynOn += p.getState().getRawParameterValue (params::bandId (b, "dyn"))->load() > 0.5f ? 1 : 0;
+    const float thr = p.getState().getRawParameterValue (params::bandId (0, "thr"))->load();
+    const float range = p.getState().getRawParameterValue (params::bandId (1, "range"))->load();
+    std::printf ("    · Sesión de la Fase 3 sobre una instancia con dinámica: %d bandas dinámicas, umbral %.1f, rango %.1f\n", dynOn, thr, range);
+    EXPECT (dynOn == 0);
+    EXPECT (std::abs (thr + 24.0f) < 0.01f && std::abs (range + 6.0f) < 0.01f);
+}
+
+void testDynamicStateRoundTrip()
+{
+    PrismQAudioProcessor a;
+    a.prepareToPlay (48000.0, 512);
+    setBand (a, 3, FilterType::HighShelf, 7000.0f, 2.0f, 0.7f);
+    setDyn (a, 3, -27.5f, 4.5f, 2.5f, 33.0f, 420.0f);
+    juce::MemoryBlock mb;
+    a.getStateInformation (mb);
+    PrismQAudioProcessor b;
+    b.prepareToPlay (48000.0, 512);
+    b.setStateInformation (mb.getData(), (int) mb.getSize());
+    pump (50);
+    const auto bb = readBands (b);
+    EXPECT (bb[3].dynamic && std::abs (bb[3].dynThresholdDb + 27.5) < 0.05 && std::abs (bb[3].dynRangeDb - 4.5) < 0.01
+            && std::abs (bb[3].dynRatio - 2.5) < 0.01 && std::abs (bb[3].dynAttackMs - 33.0) < 0.1 && std::abs (bb[3].dynReleaseMs - 420.0) < 1.0);
+    // Formato de las propuestas guardadas: la banda dinámica se conserva y una estática usa el formato antiguo (7 campos)
+    BandArray arr {};
+    arr[2] = bb[3];
+    arr[5].enabled = true; arr[5].freqHz = 300; arr[5].gainDb = -2;
+    const auto str = bandsToString (arr);
+    const auto back = bandsFromString (str);
+    EXPECT (back[2].dynamic && std::abs (back[2].dynReleaseMs - bb[3].dynReleaseMs) < 0.01 && ! back[5].dynamic);
+    EXPECT (str.fromFirstOccurrenceOf (";", false, false).containsChar (':') && juce::StringArray::fromTokens (str.fromFirstOccurrenceOf (";", false, false), ":", "").size() == 7);
+    std::printf ("    · Estado y propuestas conservan la dinámica: %s\n", str.toRawUTF8());
+}
+
 // ============================ Distribución ============================
 void testMonoAndStereo()
 {
@@ -1053,6 +1144,11 @@ int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, b
             if (simple) p.getState().state.setProperty ("uiSimple", true, nullptr);
         }
     }
+    if (variant == "dynamic")
+    {
+        setDyn (p, 2, -45.0f, -8.0f, 4.0f, 10.0f, 150.0f);
+        setDyn (p, 5, -40.0f, 4.0f, 2.0f, 20.0f, 300.0f);
+    }
     if (variant == "custom" && p.getProposals().getSet())
     {
         // Propuesta B aplicada y personalizada: una banda movida y otra bloqueada
@@ -1092,7 +1188,7 @@ int renderUi (const juce::File& out, const char* wavPath, int listenSlot = -1, b
         p.processBlock (buf, midi);
         if (k % 4 == 0) pump (16);
     }
-    if (wavPath == nullptr)
+    if (wavPath == nullptr || variant == "dynamic")
         for (auto* child : ed->getChildren())
             if (auto* graph = dynamic_cast<prism::EqGraph*> (child))
                 graph->setSelectedBand (2);
@@ -1170,6 +1266,9 @@ int main (int argc, char** argv)
         { "Phase4_BandPass", testBandPassInPlugin },
         { "Dist_MonoAndStereo", testMonoAndStereo },
         { "Dist_ConcurrentAutomation", testConcurrentAutomation },
+        { "Phase6_DynamicBandInPlugin", testDynamicBandInPlugin },
+        { "Phase6_LegacyStateClearsDynamics", testLegacyStateClearsDynamics },
+        { "Phase6_DynamicStateRoundTrip", testDynamicStateRoundTrip },
     };
     for (auto& t : tests)
     {

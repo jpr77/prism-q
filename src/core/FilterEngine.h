@@ -21,6 +21,7 @@ public:
     void process (double* const* ch, int numCh, int numSamples) noexcept;
 
     bool anyBandActive() const noexcept;
+    const EqBand& getBand (int i) const noexcept { return bands[(size_t) i]; }
     double getSampleRate() const noexcept { return fs; }
 
 private:

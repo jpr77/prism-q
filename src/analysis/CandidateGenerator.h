@@ -39,6 +39,10 @@ struct SuggestInput
     // ponderación por nivel, así que está desactivada por defecto (D41). Se conserva para nuevas evaluaciones.
     bool perceptualWeighting = false;
     bool responsiveIntentions = true;  // las intenciones se adaptan a lo que ya tiene la grabación
+    // Fase 6: decisión estática/dinámica (vacío = proyecto anterior: todas las bandas estáticas)
+    LevelProfile levelProfile;
+    std::vector<Resonance> resonances;
+    bool dynamicBands = true;
 };
 
 struct CandidateScores // 0..1, mayor es mejor

@@ -207,6 +207,12 @@ void AudioEngine::processChunk (float* const* io, int numCh, int n, const Engine
     if (activeMode == params::PhaseMode::Minimum)
     {
         iir.process (wet, numCh, n);
+        for (int b = 0; b < kMaxBands; ++b)
+        {
+            const auto& band = iir.getBand (b);
+            dynGainDb[b].store ((float) band.getDynamicGainDb(), std::memory_order_relaxed);
+            dynRunning[b].store (band.isDynamicRunning(), std::memory_order_relaxed);
+        }
     }
     else if (! irLoaded)
     {

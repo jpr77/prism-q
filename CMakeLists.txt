@@ -72,6 +72,7 @@ add_library(prism_analysis STATIC
     src/analysis/AnalysisEngine.cpp
     src/analysis/EqOptimizer.cpp
     src/analysis/CandidateGenerator.cpp
+    src/analysis/DynamicsAdvisor.cpp
     src/analysis/WavReader.cpp)
 target_include_directories(prism_analysis PUBLIC src)
 target_link_libraries(prism_analysis PUBLIC prism_core)
@@ -86,7 +87,8 @@ if(PRISM_BUILD_TESTS)
         tests/analysis/TestTagger.cpp
         tests/analysis/TestAnalysis.cpp
         tests/analysis/TestRealAudio.cpp
-        tests/analysis/TestCandidates.cpp)
+        tests/analysis/TestCandidates.cpp
+        tests/analysis/TestDynamicsAdvisor.cpp)
     target_link_libraries(prism_analysis_tests PRIVATE prism_analysis)
     target_compile_definitions(prism_analysis_tests PRIVATE
         PRISM_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/resources/models/mtt_vgg.pqnn"
@@ -95,6 +97,7 @@ if(PRISM_BUILD_TESTS)
     add_executable(prism_core_tests
         tests/core/TestMain.cpp
         tests/core/TestFilters.cpp
+        tests/core/TestDynamics.cpp
         tests/core/TestLinearPhase.cpp)
     target_link_libraries(prism_core_tests PRIVATE prism_core)
     add_test(NAME core_tests COMMAND prism_core_tests)

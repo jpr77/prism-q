@@ -8,7 +8,7 @@
 
 namespace prism::params
 {
-constexpr int kStateVersion = 2; // 2 = Fase 4 (parámetro active por banda, Band Pass, bloqueos, personalización)
+constexpr int kStateVersion = 3; // 2 = Fase 4 (active, Band Pass, bloqueos, personalización); 3 = Fase 6 (EQ dinámico)
 
 enum class PhaseMode : int { Minimum = 0, Linear = 1 };
 
@@ -39,6 +39,12 @@ struct Snapshotter
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* place = nullptr;
         std::atomic<float>* active = nullptr;
+        std::atomic<float>* dyn = nullptr;
+        std::atomic<float>* thr = nullptr;
+        std::atomic<float>* range = nullptr;
+        std::atomic<float>* ratio = nullptr;
+        std::atomic<float>* att = nullptr;
+        std::atomic<float>* rel = nullptr;
     };
 
     explicit Snapshotter (juce::AudioProcessorValueTreeState& state);

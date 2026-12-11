@@ -58,6 +58,14 @@ struct BandParams
     int slope = 1; // índice en kSlopeDbPerOct
     Placement placement = Placement::Stereo;
 
+    // EQ dinámico (Fase 6; ver docs/DSP_SPEC.md). Solo tiene efecto en Bell y shelves y en fase mínima.
+    bool dynamic = false;
+    double dynThresholdDb = -24.0; // nivel del detector (dBFS de pico de la señal filtrada)
+    double dynRangeDb = -6.0;      // variación máxima: < 0 atenúa al superar el umbral, > 0 realza
+    double dynRatio = 4.0;
+    double dynAttackMs = 10.0;
+    double dynReleaseMs = 150.0;
+
     /** Parámetros que cambian la estructura del filtro (requieren crossfade, no suavizado). */
     bool sameStructure (const BandParams& o) const noexcept
     {
@@ -72,6 +80,15 @@ constexpr bool typeHasGain (FilterType t) noexcept
 {
     return t == FilterType::Bell || t == FilterType::LowShelf || t == FilterType::HighShelf;
 }
+
+/** true si la banda admite dinámica (Fase 6). */
+constexpr bool typeSupportsDynamics (FilterType t) noexcept { return typeHasGain (t); }
+
+constexpr double kMinDynThresholdDb = -60.0, kMaxDynThresholdDb = 0.0;
+constexpr double kMaxDynRangeDb = 24.0;
+constexpr double kMinDynRatio = 1.5, kMaxDynRatio = 20.0;
+constexpr double kMinDynAttackMs = 1.0, kMaxDynAttackMs = 200.0;
+constexpr double kMinDynReleaseMs = 10.0, kMaxDynReleaseMs = 2000.0;
 
 /**
  * Ganancia efectiva de una banda con la intensidad global (scale = 1 → 100 %).

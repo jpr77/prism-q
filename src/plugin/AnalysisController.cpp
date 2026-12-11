@@ -150,6 +150,7 @@ namespace
         s->processingSec = r.processingSec;
         s->findings = r.findings;
         s->resonances = r.resonances.resonances;
+        s->levelProfile = r.levelProfile;
         // Curva del espectro analizado a 1/6 oct (cada 4 puntos de la malla de 1/24)
         for (size_t g = 0; g < sp.grid.freqs.size(); g += 4)
         {
@@ -235,6 +236,15 @@ juce::ValueTree AnalysisController::toValueTree() const
     v.setProperty ("tags", tags.joinIntoString (","), nullptr);
     v.setProperty ("curveFreqs", freqs.joinIntoString (","), nullptr);
     v.setProperty ("curveDb", dbs.joinIntoString (","), nullptr);
+    if (s->levelProfile.valid())
+    {
+        juce::StringArray lp;
+        for (size_t i = 0; i < s->levelProfile.freqs.size(); ++i)
+            lp.add (juce::String (s->levelProfile.freqs[i], 1) + ":" + juce::String (s->levelProfile.p50[i], 2) + ":"
+                    + juce::String (s->levelProfile.p90[i], 2) + ":" + juce::String (s->levelProfile.p99[i], 2));
+        v.setProperty ("levelProfile", lp.joinIntoString (","), nullptr);
+        v.setProperty ("levelBroad", juce::String (s->levelProfile.broadP50, 2) + ":" + juce::String (s->levelProfile.broadP90, 2), nullptr);
+    }
     for (auto& f : s->findings)
     {
         juce::ValueTree c ("FINDING");
@@ -283,6 +293,21 @@ void AnalysisController::fromValueTree (const juce::ValueTree& v)
     {
         s->curveFreqs.push_back (fr[i].getFloatValue());
         s->curveDb.push_back (db[i].getFloatValue());
+    }
+    if (const auto lb = juce::StringArray::fromTokens (v["levelBroad"].toString(), ":", ""); lb.size() == 2)
+    {
+        s->levelProfile.broadP50 = lb[0].getFloatValue();
+        s->levelProfile.broadP90 = lb[1].getFloatValue();
+        s->levelProfile.hasBroad = true;
+    }
+    for (auto& item : juce::StringArray::fromTokens (v["levelProfile"].toString(), ",", ""))
+    {
+        const auto f = juce::StringArray::fromTokens (item, ":", "");
+        if (f.size() != 4) continue;
+        s->levelProfile.freqs.push_back (f[0].getFloatValue());
+        s->levelProfile.p50.push_back (f[1].getFloatValue());
+        s->levelProfile.p90.push_back (f[2].getFloatValue());
+        s->levelProfile.p99.push_back (f[3].getFloatValue());
     }
     for (const auto& c : v)
     {

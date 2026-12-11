@@ -27,14 +27,26 @@ public:
     bool isActive() const noexcept { return mix > 0.0 || fadeDir > 0; }
     const BandDesign& getDesign() const noexcept { return design; }
 
+    /** Variación dinámica aplicada ahora mismo (dB, incluida la intensidad). 0 si la banda es estática. */
+    double getDynamicGainDb() const noexcept { return dynDb * targetIntensity; }
+    /** Nivel actual del detector (dBFS); -inf si no hay dinámica. Para la interfaz y las pruebas. */
+    double getDetectorLevelDb() const noexcept;
+    bool isDynamicRunning() const noexcept { return dynRunning; }
+
 private:
     void applyStructureAndSnap() noexcept;
     void redesign() noexcept;
 
     void stepInterpolation() noexcept;
 
-    template <bool Simple>
+    template <bool Simple, bool Dyn>
     void processRange (double* const* ch, int numCh, int start, int len) noexcept;
+
+    bool dynamicsWanted() const noexcept { return target.dynamic && typeSupportsDynamics (structure.type); }
+    void updateDetector() noexcept;
+    double gainComputer() const noexcept;
+    inline void detect (double x) noexcept;      // un canal
+    inline void detect (double a, double b) noexcept; // estéreo enlazado (máximo)
 
     double fs = 48000.0;
 
@@ -56,6 +68,16 @@ private:
     BandDesign designFrom, designTo;
     int interpRemaining = 0;   // muestras restantes de interpolación lineal de coeficientes
     SectionState state[kMaxChannels][kMaxSections];
+
+    // Dinámica (Fase 6)
+    bool dynRunning = false;      // el detector corre (dinámica activa o Δ volviendo a 0)
+    SectionCoeffs detCoeffs;      // filtro del detector (sigue a f y Q suavizadas)
+    SectionState detState[kMaxChannels];
+    double peak = 0.0;            // retención de pico con caída (liberación)
+    double env = 0.0;             // envolvente final (lineal), con el ataque aplicado
+    double attCoef = 0.0, relCoef = 0.0;
+    double lastAttMs = -1.0, lastRelMs = -1.0;
+    double dynDb = 0.0;           // Δ aplicada (sin intensidad)
 };
 
 } // namespace prism

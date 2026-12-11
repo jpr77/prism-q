@@ -100,3 +100,26 @@
 - **Importaciones de red heredadas de JUCE.** El binario de Windows importa WinINet y Winsock, y el de macOS
   enlaza WebKit, porque `juce_core` y `juce_gui_extra` lo hacen de forma incondicional. PRISM Q no llama a
   esas funciones. Quitarlas exigiría modificar JUCE.
+
+## EQ dinámico (Fase 6, v1)
+- **Fase lineal:** la dinámica solo actúa en fase mínima. En fase lineal se aplica únicamente la parte estática
+  (D61). La interfaz lo indica en la ayuda del botón DINÁMICA.
+- **Sin sidechain externo ni filtro de detector editable.**
+  - El detector es siempre la propia región de la banda: pasa-banda en las Bell, pasa-bajos o pasa-altos en los
+    shelves.
+  - El bus de sidechain del plugin queda para la versión siguiente.
+- **Sin expansión descendente** (actuar por debajo del umbral). El rango positivo realiza una expansión
+  ascendente por encima del umbral.
+- **Curva del gráfico:**
+  - muestra la respuesta estática;
+  - la franja vertical del nodo indica el rango posible;
+  - una marca indica la ganancia que se aplica en ese momento.
+  - La curva completa no se anima.
+- **Decisión automática estática/dinámica:**
+  - Es una heurística (D59), basada en un perfil de 1/3 de octava. Para bandas mucho más estrechas, el umbral
+    se ajusta solo en el ruido (sibilancia, dureza).
+  - Los proyectos analizados antes de la Fase 6 no tienen perfil, así que sus propuestas siguen siendo
+    estáticas hasta volver a analizar.
+  - El umbral, el ataque y la liberación los decide por ahora la heurística. No hay un "auto threshold" que se
+    adapte continuamente (fase 8B).
+- **Sin validación perceptual.** No se ha hecho escucha humana de la dinámica (G4/G5 pendientes).

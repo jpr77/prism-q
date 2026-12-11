@@ -435,6 +435,7 @@ int main (int argc, char** argv)
           "tiempo de generación (ms). Estas grabaciones se usaron para ajustar la Fase 2, así que no son una evaluación "
           "independiente.\n\n| Grabación | Instrumento | Algoritmo | Bandas | Distancia | Pico | ms |\n|---|---|---|---|---|---|---|\n";
     std::map<std::string, std::vector<double>> dist, peaks, times;
+    std::vector<std::string> dynLines, dynWhy;
     std::vector<std::string> reasonLines;
     if (wavDir != "-" && fs::exists (wavDir))
     {
@@ -454,6 +455,25 @@ int main (int argc, char** argv)
             std::vector<float> mono (n);
             for (size_t i = 0; i < n; ++i) mono[i] = r.empty() ? l[i] : 0.5f * (l[i] + r[i]);
             const auto inst = res.classification.best;
+            {
+                // Fase 6: decisión estática/dinámica con el perfil de nivel real de la grabación
+                auto in6 = suggestInputFrom (res, inst);
+                in6.confidence = res.classification.confidence;
+                in6.levelProfile = res.levelProfile;
+                in6.resonances = res.resonances.resonances;
+                const auto set6 = generateCandidates (in6);
+                std::string counts, why;
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    int nd = 0;
+                    for (int b = 0; b < set6.candidates[k].numBands; ++b) nd += set6.candidates[k].bands[(size_t) b].dynamic ? 1 : 0;
+                    counts += (k ? "/" : "") + std::to_string (nd);
+                    for (const auto& r : set6.candidates[k].reasons)
+                        if (r.rfind ("Banda dinámica", 0) == 0) why += std::string ("  - ") + (char) ('A' + k) + ": " + r + "\n";
+                }
+                dynLines.push_back ("| " + p.stem().string().substr (0, 28) + " | " + instrumentName (inst) + " | " + counts + " |");
+                if (! why.empty()) dynWhy.push_back ("- **" + p.stem().string().substr (0, 28) + "**\n" + why);
+            }
             for (const auto& g : generateAll (res, inst, res.classification.confidence))
             {
                 double pk = -99;
@@ -485,6 +505,14 @@ int main (int argc, char** argv)
     }
     md << "\n## 5. Explicaciones generadas (Fase 5, grabaciones reales)\n\n";
     for (const auto& l : reasonLines) md << l << "\n";
+    md << "\n## 6. Fase 6: bandas que pasan a dinámicas en grabaciones reales\n\n"
+          "Bandas dinámicas por propuesta (A/B/C) cuando el generador recibe el perfil de nivel de la grabación. "
+          "Una banda solo se vuelve dinámica si corrige un problema intermitente medido (DSP_SPEC). Las filas de las "
+          "secciones anteriores usan las propuestas estáticas para poder compararlas con la Fase 3.\n\n"
+          "| Grabación | Instrumento | Dinámicas A/B/C |\n|---|---|---|\n";
+    for (const auto& l : dynLines) md << l << "\n";
+    md << "\n";
+    for (const auto& l : dynWhy) md << l;
 
     const std::string text = md.str();
     std::printf ("%s", text.c_str());

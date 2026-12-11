@@ -165,6 +165,11 @@ void EqGraph::refreshModel()
         p.q = getParam (b, "q");
         p.slope = (int) getParam (b, "slope");
         p.placement = (Placement) (int) getParam (b, "place");
+        // Dinámica (Fase 6): no cambia la curva estática; solo la franja y la marca de ganancia actual de los nodos
+        p.dynamic = getParam (b, "dyn") > 0.5f;
+        p.dynRangeDb = getParam (b, "range");
+        bands[(size_t) b].dynamic = p.dynamic;
+        bands[(size_t) b].dynRangeDb = p.dynRangeDb;
     }
     const double intensity = state.getRawParameterValue (params::kIntensity)->load() / 100.0;
     std::array<bool, kMaxBands> nowActive {};
@@ -513,6 +518,21 @@ void EqGraph::drawNodes (juce::Graphics& g)
         const auto c = on ? theme::bandColour (b) : theme::textFaint;
         const float r = kNodeRadius + (b == hovered || b == dragging ? 1.5f : 0.0f);
         const auto disc = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (pos);
+        // EQ dinámico: franja del rango posible (ganancia estática → estática + rango) y marca de la ganancia actual
+        if (const auto& bp = bands[(size_t) b]; on && bp.dynamic && typeSupportsDynamics (bp.type))
+        {
+            const float y0 = pos.y, y1 = yForDb (juce::jlimit (-dbRange, dbRange, (float) (bp.gainDb + bp.dynRangeDb)));
+            g.setColour (c.withAlpha (0.35f));
+            g.fillRoundedRectangle (juce::Rectangle<float> (pos.x - 2.5f, juce::jmin (y0, y1), 5.0f, std::abs (y1 - y0)), 2.5f);
+            auto& eng = processor.getEngine();
+            if (eng.dynRunning[b].load (std::memory_order_relaxed))
+            {
+                const float live = yForDb (juce::jlimit (-dbRange, dbRange,
+                                                         (float) bp.gainDb + eng.dynGainDb[b].load (std::memory_order_relaxed)));
+                g.setColour (c);
+                g.drawLine (pos.x - r - 3.0f, live, pos.x + r + 3.0f, live, 2.0f);
+            }
+        }
         if (b == selected || multi[(size_t) b])
         {
             g.setColour (c.withAlpha (b == selected ? 0.25f : 0.15f));
@@ -598,7 +618,7 @@ void EqGraph::mouseDown (const juce::MouseEvent& e)
         else
         {
             juce::PopupMenu m;
-            for (float r : { 6.0f, 12.0f, 18.0f, 30.0f })
+            for (float r : { 3.0f, 6.0f, 12.0f, 18.0f, 30.0f })
                 m.addItem (theme::ui ("Escala ±") + juce::String ((int) r) + " dB", true, dbRange == r, [this, r] { dbRange = r; repaint(); });
             m.addSeparator();
             m.addItem (theme::ui ("Mostrar la propuesta original al personalizar"), true, showReference,
@@ -855,6 +875,12 @@ void EqGraph::showBandMenu (int band)
     m.addSeparator();
     const bool isActive = active[(size_t) band];
     m.addItem (isActive ? "Desactivar" : "Activar", [set, isActive] { set ("active", isActive ? 0.0f : 1.0f, isActive ? "Desactivar banda" : "Activar banda"); });
+    if (typeSupportsDynamics ((FilterType) curType))
+    {
+        const bool isDyn = getParam (band, "dyn") > 0.5f;
+        m.addItem (isDyn ? theme::ui ("Dinámica: desactivar") : theme::ui ("Dinámica: activar (actúa solo cuando la región suena fuerte)"),
+                   [set, isDyn] { set ("dyn", isDyn ? 0.0f : 1.0f, isDyn ? theme::ui ("Desactivar dinámica") : theme::ui ("Activar dinámica")); });
+    }
     const bool locked = props.isLocked (band);
     m.addItem (locked ? "Desbloquear" : theme::ui ("Bloquear (protegerla de nuevas propuestas)"), [this, list, locked]
                { for (int b : list) processor.getProposals().setLocked (b, ! locked); repaint(); });

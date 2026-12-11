@@ -154,6 +154,7 @@ AnalysisResult analyze (const std::vector<float>& left, const std::vector<float>
         r.taggerPatches = tagger.predict (mono16, tags);
     r.classification = classify (tags, tagger.getLabels(), r.spectrum, r.pitch);
     r.findings = detectFindings (r, r.classification.best);
+    r.levelProfile = computeLevelProfile (left, stereo ? right : std::vector<float> {}, fs);
     r.valid = true;
     r.processingSec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
     return r;

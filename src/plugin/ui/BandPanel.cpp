@@ -21,7 +21,12 @@ BandPanel::BandPanel (PrismQAudioProcessor& p) : processor (p), state (p.getStat
         processor.getUndoManager().beginNewTransaction ("Eliminar banda " + juce::String (band + 1));
         if (auto* p = state.getParameter (params::bandId (band, "on"))) p->setValueNotifyingHost (0.0f);
     };
-    for (auto* b : { &onButton, &lockButton, &soloButton, &restoreButton, &deleteButton })
+    dynButton.setButtonText (theme::ui ("DINÁMICA"));
+    dynButton.setClickingTogglesState (true);
+    dynButton.setTooltip (theme::ui ("EQ dinámico: la banda actúa solo cuando su región de frecuencias supera el umbral "
+                                    "(rango negativo = recorta en los momentos fuertes; positivo = realza). Solo en fase mínima."));
+    dynButton.onClick = [this] { processor.getUndoManager().beginNewTransaction (dynButton.getToggleState() ? theme::ui ("Activar dinámica") : theme::ui ("Desactivar dinámica")); };
+    for (auto* b : { &onButton, &lockButton, &soloButton, &restoreButton, &deleteButton, &dynButton })
         addAndMakeVisible (*b);
 
     type.addItemList (params::filterTypeNames(), 1);
@@ -30,7 +35,7 @@ BandPanel::BandPanel (PrismQAudioProcessor& p) : processor (p), state (p.getStat
     for (auto* c : { &type, &slope, &place })
         addAndMakeVisible (*c);
 
-    for (auto* s : { &freq, &gain, &q })
+    for (auto* s : { &freq, &gain, &q, &thr, &range, &ratio, &att, &rel })
     {
         s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -45,6 +50,14 @@ BandPanel::BandPanel (PrismQAudioProcessor& p) : processor (p), state (p.getStat
     transactionOnEdit (freq, "Frecuencia");
     transactionOnEdit (gain, "Ganancia");
     transactionOnEdit (q, "Q");
+    transactionOnEdit (thr, theme::ui ("Umbral"));
+    transactionOnEdit (range, theme::ui ("Rango"));
+    transactionOnEdit (ratio, "Ratio");
+    transactionOnEdit (att, theme::ui ("Ataque"));
+    transactionOnEdit (rel, theme::ui ("Liberación"));
+    thr.setNumDecimalPlacesToDisplay (1);
+    range.setNumDecimalPlacesToDisplay (1);
+    range.setDoubleClickReturnValue (true, -6.0);
     // Solo cuando el usuario abre el desplegable (los cambios que llegan del host no abren transacciones)
     type.onPopupOpened = [this] { processor.getUndoManager().beginNewTransaction ("Tipo"); };
     slope.onPopupOpened = [this] { processor.getUndoManager().beginNewTransaction ("Pendiente"); };
@@ -55,6 +68,7 @@ BandPanel::BandPanel (PrismQAudioProcessor& p) : processor (p), state (p.getStat
         l.setText (t, juce::dontSendNotification);
         l.setJustificationType (juce::Justification::centred);
         l.setColour (juce::Label::textColourId, theme::textDim);
+        l.setMinimumHorizontalScale (0.5f);
         addAndMakeVisible (l);
     };
     setupLabel (freqLabel, "FREQ");
@@ -63,6 +77,11 @@ BandPanel::BandPanel (PrismQAudioProcessor& p) : processor (p), state (p.getStat
     setupLabel (typeLabel, "TIPO");
     setupLabel (slopeLabel, "PENDIENTE");
     setupLabel (placeLabel, "CANAL");
+    setupLabel (thrLabel, "UMBRAL");
+    setupLabel (rangeLabel, "RANGO");
+    setupLabel (ratioLabel, "RATIO");
+    setupLabel (attLabel, "ATAQUE");
+    setupLabel (relLabel, theme::ui ("LIBERACIÓN"));
 
     setBand (-1);
     startTimerHz (10);
@@ -80,13 +99,14 @@ void BandPanel::transactionOnEdit (EditSlider& s, const juce::String& what)
 
 void BandPanel::setBand (int b)
 {
-    onAtt.reset(); typeAtt.reset(); slopeAtt.reset(); placeAtt.reset();
+    onAtt.reset(); dynAtt.reset(); typeAtt.reset();
+    for (auto& a : dynAtts) a.reset(); slopeAtt.reset(); placeAtt.reset();
     freqAtt.reset(); gainAtt.reset(); qAtt.reset();
     band = b;
 
     const bool visible = band >= 0;
     for (juce::Component* c : std::initializer_list<juce::Component*> { &onButton, &lockButton, &soloButton, &restoreButton, &deleteButton,
-                                                                        &type, &slope, &place, &freq, &gain, &q,
+                                                                        &dynButton, &type, &slope, &place, &freq, &gain, &q,
                                                                         &freqLabel, &gainLabel, &qLabel, &typeLabel, &slopeLabel, &placeLabel })
         c->setVisible (visible);
 
@@ -99,10 +119,18 @@ void BandPanel::setBand (int b)
         freqAtt = std::make_unique<SA> (state, params::bandId (band, "freq"), freq);
         gainAtt = std::make_unique<SA> (state, params::bandId (band, "gain"), gain);
         qAtt = std::make_unique<SA> (state, params::bandId (band, "q"), q);
+        dynAtt = std::make_unique<BA> (state, params::bandId (band, "dyn"), dynButton);
+        const char* ids[5] = { "thr", "range", "ratio", "att", "rel" };
+        for (size_t i = 0; i < 5; ++i)
+            dynAtts[i] = std::make_unique<SA> (state, params::bandId (band, ids[i]), *dynSliders()[i]);
         const auto c = theme::bandColour (band);
-        for (auto* s : { &freq, &gain, &q })
+        for (auto* s : { &freq, &gain, &q, &thr, &range, &ratio, &att, &rel })
             s->setColour (juce::Slider::rotarySliderFillColourId, c);
         gain.setTextValueSuffix (" dB");
+        thr.setTextValueSuffix (" dB");
+        att.setTextValueSuffix (" ms");
+        rel.setTextValueSuffix (" ms");
+        range.setTextValueSuffix (" dB");
         timerCallback();
     }
     repaint();
@@ -126,6 +154,13 @@ void BandPanel::timerCallback()
     deleteButton.setEnabled (! locked);
     for (auto* s : { &freq, &gain, &q }) s->setEnabled (! locked && (s != &gain || typeHasGain (t)));
     type.setEnabled (! locked);
+    // Dinámica: solo en Bell y shelves; los controles aparecen cuando está activada
+    const bool canDyn = typeSupportsDynamics (t);
+    dynButton.setEnabled (canDyn && ! locked);
+    const bool showDyn = canDyn && dynButton.getToggleState();
+    for (auto* sl : dynSliders()) { sl->setVisible (showDyn); sl->setEnabled (! locked); }
+    for (auto* l : dynLabels()) l->setVisible (showDyn);
+    if (showDyn != dynShown) { dynShown = showDyn; resized(); }
     if (modified != lastModified) { lastModified = modified; repaint(); }
 }
 
@@ -175,7 +210,10 @@ void BandPanel::resized()
     row2.removeFromLeft (6);
     restoreButton.setBounds (row2.removeFromLeft (100));
     left.removeFromTop (6);
-    deleteButton.setBounds (left.removeFromTop (28).withWidth (100));
+    auto row3 = left.removeFromTop (28);
+    deleteButton.setBounds (row3.removeFromLeft (100));
+    row3.removeFromLeft (6);
+    dynButton.setBounds (row3.removeFromLeft (100));
 
     auto combos = r.removeFromLeft (180);
     const int rowH = juce::jmin (40, combos.getHeight() / 3);
@@ -191,12 +229,22 @@ void BandPanel::resized()
     row (placeLabel, place);
 
     r.removeFromLeft (16);
-    const int knobW = juce::jmin (110, r.getWidth() / 3);
+    const int knobW = juce::jmin (110, r.getWidth() / (dynShown ? 8 : 3));
     for (auto [s, l] : { std::pair { &freq, &freqLabel }, std::pair { &gain, &gainLabel }, std::pair { &q, &qLabel } })
     {
         auto col = r.removeFromLeft (knobW);
         l->setBounds (col.removeFromTop (16));
         s->setBounds (col);
+    }
+    if (dynShown)
+    {
+        r.removeFromLeft (8);
+        for (size_t i = 0; i < 5; ++i)
+        {
+            auto col = r.removeFromLeft (knobW);
+            dynLabels()[i]->setBounds (col.removeFromTop (16));
+            dynSliders()[i]->setBounds (col);
+        }
     }
 }
 } // namespace prism

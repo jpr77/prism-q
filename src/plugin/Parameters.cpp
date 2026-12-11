@@ -80,6 +80,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         group->addChild (std::make_unique<APC> (juce::ParameterID { bandId (b, "place"), v }, n + "Placement", placementNames(), 0));
         // Fase 4: "on" indica que la banda existe; "active" permite desactivarla sin perder sus ajustes.
         group->addChild (makeSwitch (bandId (b, "active"), 2, n + "Active", true));
+        // Fase 6: EQ dinámico (versión de parámetro 3). Por defecto desactivado: los proyectos antiguos suenan igual.
+        group->addChild (makeSwitch (bandId (b, "dyn"), 3, n + "Dynamic", false));
+        group->addChild (std::make_unique<APF> (juce::ParameterID { bandId (b, "thr"), 3 }, n + "Threshold",
+                                                juce::NormalisableRange<float> ((float) kMinDynThresholdDb, (float) kMaxDynThresholdDb, 0.1f), -24.0f,
+                                                juce::AudioParameterFloatAttributes().withLabel ("dB")));
+        group->addChild (std::make_unique<APF> (juce::ParameterID { bandId (b, "range"), 3 }, n + "Range",
+                                                juce::NormalisableRange<float> ((float) -kMaxDynRangeDb, (float) kMaxDynRangeDb, 0.01f), -6.0f,
+                                                juce::AudioParameterFloatAttributes().withLabel ("dB")));
+        group->addChild (std::make_unique<APF> (juce::ParameterID { bandId (b, "ratio"), 3 }, n + "Ratio",
+                                                logRange ((float) kMinDynRatio, (float) kMaxDynRatio), 4.0f,
+                                                juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+                                                    [] (float x, int) { return juce::String (x, 1) + ":1"; })));
+        group->addChild (std::make_unique<APF> (juce::ParameterID { bandId (b, "att"), 3 }, n + "Attack",
+                                                logRange ((float) kMinDynAttackMs, (float) kMaxDynAttackMs), 10.0f,
+                                                juce::AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction (
+                                                    [] (float x, int) { return juce::String (x, x < 10.0f ? 1 : 0); })));
+        group->addChild (std::make_unique<APF> (juce::ParameterID { bandId (b, "rel"), 3 }, n + "Release",
+                                                logRange ((float) kMinDynReleaseMs, (float) kMaxDynReleaseMs), 150.0f,
+                                                juce::AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction (
+                                                    [] (float x, int) { return juce::String (x, 0); })));
         layout.add (std::move (group));
     }
 
@@ -109,6 +129,13 @@ Snapshotter::Snapshotter (juce::AudioProcessorValueTreeState& s)
         p.slope = s.getRawParameterValue (bandId (b, "slope"));
         p.place = s.getRawParameterValue (bandId (b, "place"));
         p.active = s.getRawParameterValue (bandId (b, "active"));
+        p.dyn = s.getRawParameterValue (bandId (b, "dyn"));
+        p.thr = s.getRawParameterValue (bandId (b, "thr"));
+        p.range = s.getRawParameterValue (bandId (b, "range"));
+        p.ratio = s.getRawParameterValue (bandId (b, "ratio"));
+        p.att = s.getRawParameterValue (bandId (b, "att"));
+        p.rel = s.getRawParameterValue (bandId (b, "rel"));
+        jassert (p.dyn && p.thr && p.range && p.ratio && p.att && p.rel);
         jassert (p.on && p.type && p.freq && p.gain && p.q && p.slope && p.place && p.active);
     }
     outGain = s.getRawParameterValue (kOutGain);
@@ -131,6 +158,12 @@ void Snapshotter::readBands (BandArray& out) const noexcept
         o.q = p.q->load();
         o.slope = juce::jlimit (0, kSlopeCount - 1, (int) p.slope->load());
         o.placement = (Placement) juce::jlimit (0, (int) Placement::Count - 1, (int) p.place->load());
+        o.dynamic = p.dyn->load() > 0.5f;
+        o.dynThresholdDb = p.thr->load();
+        o.dynRangeDb = p.range->load();
+        o.dynRatio = p.ratio->load();
+        o.dynAttackMs = p.att->load();
+        o.dynReleaseMs = p.rel->load();
     }
 }
 

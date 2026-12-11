@@ -1,5 +1,9 @@
 # CLAUDE.md — Reglas permanentes del proyecto PRISM Q
 
+**Especificación principal:** `MASTER_SPEC.md` (PRISM Q + PRISM Master). Al empezar una sesión, leer también
+`docs/IMPLEMENTATION_STATUS.md`, `docs/NEXT_TASK.md`, `ROADMAP.md` y las decisiones recientes. El trabajo nuevo se
+hace en ramas; `main` solo recibe cambios validados.
+
 Estas reglas aplican a cualquier persona o agente que trabaje en este repositorio.
 
 ## Prioridades (en orden)

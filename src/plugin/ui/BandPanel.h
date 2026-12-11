@@ -29,7 +29,7 @@ private:
     bool lastModified = false;
 
     juce::TextButton onButton { "ACTIVA" }, lockButton { "BLOQUEAR" }, soloButton { "SOLO" }, restoreButton { "RESTAURAR" },
-        deleteButton { "ELIMINAR" };
+        deleteButton { "ELIMINAR" }, dynButton;
     /** Desplegable que avisa cuando el usuario lo abre (para abrir la transacción de deshacer). */
     struct EditCombo final : juce::ComboBox
     {
@@ -45,11 +45,17 @@ private:
         double getValueFromText (const juce::String& t) override { if (onTextEdit) onTextEdit(); return juce::Slider::getValueFromText (t); }
     };
     EditSlider freq, gain, q;
+    EditSlider thr, range, ratio, att, rel; // Fase 6: EQ dinámico
     void transactionOnEdit (EditSlider& s, const juce::String& what);
     juce::Label freqLabel, gainLabel, qLabel, typeLabel, slopeLabel, placeLabel;
+    juce::Label thrLabel, rangeLabel, ratioLabel, attLabel, relLabel;
+    bool dynShown = false;
+    std::array<EditSlider*, 5> dynSliders() { return { &thr, &range, &ratio, &att, &rel }; }
+    std::array<juce::Label*, 5> dynLabels() { return { &thrLabel, &rangeLabel, &ratioLabel, &attLabel, &relLabel }; }
 
-    std::unique_ptr<BA> onAtt;
+    std::unique_ptr<BA> onAtt, dynAtt;
     std::unique_ptr<CA> typeAtt, slopeAtt, placeAtt;
     std::unique_ptr<SA> freqAtt, gainAtt, qAtt;
+    std::array<std::unique_ptr<SA>, 5> dynAtts;
 };
 } // namespace prism

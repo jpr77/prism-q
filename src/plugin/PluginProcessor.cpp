@@ -156,6 +156,18 @@ void PrismQAudioProcessor::setStateInformation (const void* data, int sizeInByte
             tree.removeChild (tree.getChildWithName ("PROPOSALS"), nullptr);
             proposals.listen (prism::CompareSlots::kOff);
             proposals.fromValueTree (savedProposals);
+            // Migración: un estado antiguo no tiene los parámetros añadidos después (p. ej. la dinámica de la Fase 6).
+            // JUCE los dejaría con el valor ACTUAL de la instancia; se fijan explícitamente a su valor por defecto para
+            // que un proyecto antiguo suene igual que cuando se guardó.
+            for (auto* p : getParameters())
+                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                    if (! tree.getChildWithProperty ("id", rp->paramID).isValid())
+                    {
+                        juce::ValueTree child ("PARAM");
+                        child.setProperty ("id", rp->paramID, nullptr);
+                        child.setProperty ("value", rp->convertFrom0to1 (rp->getDefaultValue()), nullptr);
+                        tree.appendChild (child, nullptr);
+                    }
             state.replaceState (tree);
             analysis.fromValueTree (saved);
             undo.clearUndoHistory();

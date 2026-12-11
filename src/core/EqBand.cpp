@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace prism
 {
@@ -53,6 +54,10 @@ void EqBand::reset() noexcept
     for (auto& chState : state)
         for (auto& s : chState)
             s.reset();
+    for (auto& d : detState)
+        d.reset();
+    env = peak = 0.0;
+    dynDb = 0.0;
 }
 
 void EqBand::setTarget (const BandParams& p, double intensity) noexcept
@@ -78,9 +83,68 @@ void EqBand::redesign() noexcept
 {
     BandParams p = structure;
     p.freqHz = std::exp (curLogF);
-    p.gainDb = curGainDb;
+    p.gainDb = curGainDb + dynDb * targetIntensity;
     p.q = std::exp (curLogQ);
     designBand (p, 1.0, fs, designTo);
+    updateDetector();
+}
+
+void EqBand::updateDetector() noexcept
+{
+    // Pasa-banda de pico unidad (Bell), pasa-bajos (Low Shelf) o pasa-altos (High Shelf) de 2.º orden en f y Q actuales.
+    const double f = std::min (std::exp (curLogF), 0.49 * fs);
+    SectionCoeffs c;
+    c.order = 2;
+    c.g = std::tan (3.14159265358979323846 * f / fs);
+    switch (structure.type)
+    {
+        case FilterType::LowShelf:  c.k = 1.4142135623730951; c.m0 = 0.0; c.m1 = 0.0; c.m2 = 1.0; break;
+        case FilterType::HighShelf: c.k = 1.4142135623730951; c.m0 = 1.0; c.m1 = -c.k; c.m2 = -1.0; break;
+        default:                    c.k = 1.0 / std::exp (curLogQ); c.m0 = 0.0; c.m1 = c.k; c.m2 = 0.0; break;
+    }
+    c.finalise();
+    detCoeffs = c;
+}
+
+double EqBand::getDetectorLevelDb() const noexcept
+{
+    return dynRunning ? 20.0 * std::log10 (env + 1.0e-30) : -std::numeric_limits<double>::infinity();
+}
+
+double EqBand::gainComputer() const noexcept
+{
+    const double level = 20.0 * std::log10 (env + 1.0e-30);
+    const double over = level - std::clamp (target.dynThresholdDb, kMinDynThresholdDb, kMaxDynThresholdDb);
+    constexpr double knee = 6.0;
+    double e;
+    if (over <= -0.5 * knee)
+        e = 0.0;
+    else if (over < 0.5 * knee)
+        e = (over + 0.5 * knee) * (over + 0.5 * knee) / (2.0 * knee);
+    else
+        e = over;
+    const double ratio = std::clamp (target.dynRatio, kMinDynRatio, kMaxDynRatio);
+    const double range = std::clamp (target.dynRangeDb, -kMaxDynRangeDb, kMaxDynRangeDb);
+    const double mag = std::min (std::abs (range), e * (1.0 - 1.0 / ratio));
+    return range < 0.0 ? -mag : mag;
+}
+
+// Detector de pico en dos etapas: retención de pico con caída exponencial (τ = liberación) y, sobre ella, un polo
+// de subida (τ = ataque). Con señales tonales la constante de tiempo efectiva coincide con la nominal (un detector
+// de un solo polo sobre la señal rectificada solo "carga" cerca de las crestas y resulta varias veces más lento).
+inline void EqBand::detect (double x) noexcept
+{
+    const double r = std::abs (processSection (detCoeffs, detState[0], x));
+    peak = std::max (r, peak * relCoef);
+    env = peak > env ? peak + attCoef * (env - peak) : peak;
+}
+
+inline void EqBand::detect (double a, double b) noexcept
+{
+    const double r = std::max (std::abs (processSection (detCoeffs, detState[0], a)),
+                               std::abs (processSection (detCoeffs, detState[1], b)));
+    peak = std::max (r, peak * relCoef);
+    env = peak > env ? peak + attCoef * (env - peak) : peak;
 }
 
 void EqBand::stepInterpolation() noexcept
@@ -143,6 +207,43 @@ void EqBand::controlTick() noexcept
     changed |= approach (curGainDb, tG, smoothAlpha, kEpsDb);
     changed |= approach (curLogQ, tQ, smoothAlpha, kEpsLog);
 
+    // Dinámica: Δ sale del detector (que ya tiene la balística); al desactivarla, Δ vuelve a 0 con la liberación.
+    const bool wanted = dynamicsWanted();
+    if (wanted || dynDb != 0.0)
+    {
+        if (! dynRunning)
+        {
+            dynRunning = true;
+            updateDetector();
+        }
+        const double attMs = std::clamp (target.dynAttackMs, kMinDynAttackMs, kMaxDynAttackMs);
+        const double relMs = std::clamp (target.dynReleaseMs, kMinDynReleaseMs, kMaxDynReleaseMs);
+        if (attMs != lastAttMs) { attCoef = std::exp (-1000.0 / (attMs * fs)); lastAttMs = attMs; }
+        if (relMs != lastRelMs) { relCoef = std::exp (-1000.0 / (relMs * fs)); lastRelMs = relMs; }
+
+        double next;
+        if (wanted)
+            next = gainComputer();
+        else
+        {
+            next = dynDb * std::pow (relCoef, (double) kControlInterval);
+            if (std::abs (next) < 1.0e-3)
+                next = 0.0;
+        }
+        if (std::abs (next - dynDb) > 0.005 || (next == 0.0 && dynDb != 0.0))
+        {
+            dynDb = next;
+            changed = true;
+        }
+    }
+    else if (dynRunning)
+    {
+        dynRunning = false;
+        env = peak = 0.0;
+        for (auto& d : detState)
+            d.reset();
+    }
+
     if (changed)
     {
         // Interpolar desde los coeficientes actuales hasta los nuevos durante el próximo intervalo
@@ -152,7 +253,7 @@ void EqBand::controlTick() noexcept
     }
 }
 
-template <bool Simple>
+template <bool Simple, bool Dyn>
 void EqBand::processRange (double* const* ch, int numCh, int start, int len) noexcept
 {
     const int end = start + len;
@@ -185,6 +286,7 @@ void EqBand::processRange (double* const* ch, int numCh, int start, int len) noe
         for (int n = start; n < end; ++n)
         {
             advanceMix();
+            if constexpr (Dyn) detect (x[n]);
             x[n] = blend (x[n], runCascade (design, state[0], x[n]));
         }
         return;
@@ -199,6 +301,7 @@ void EqBand::processRange (double* const* ch, int numCh, int start, int len) noe
             for (int n = start; n < end; ++n)
             {
                 advanceMix();
+                if constexpr (Dyn) detect (l[n], r[n]);
                 l[n] = blend (l[n], runCascade (design, state[0], l[n]));
                 r[n] = blend (r[n], runCascade (design, state[1], r[n]));
             }
@@ -207,6 +310,7 @@ void EqBand::processRange (double* const* ch, int numCh, int start, int len) noe
             for (int n = start; n < end; ++n)
             {
                 advanceMix();
+                if constexpr (Dyn) detect (l[n]);
                 l[n] = blend (l[n], runCascade (design, state[0], l[n]));
             }
             break;
@@ -214,6 +318,7 @@ void EqBand::processRange (double* const* ch, int numCh, int start, int len) noe
             for (int n = start; n < end; ++n)
             {
                 advanceMix();
+                if constexpr (Dyn) detect (r[n]);
                 r[n] = blend (r[n], runCascade (design, state[1], r[n]));
             }
             break;
@@ -226,6 +331,7 @@ void EqBand::processRange (double* const* ch, int numCh, int start, int len) noe
                 advanceMix();
                 double m = 0.5 * (l[n] + r[n]);
                 double s = 0.5 * (l[n] - r[n]);
+                if constexpr (Dyn) detect (mid ? m : s);
                 if (mid)
                     m = blend (m, runCascade (design, state[0], m));
                 else
@@ -246,13 +352,17 @@ void EqBand::process (double* const* ch, int numCh, int start, int len) noexcept
     if (! isActive() || len <= 0)
         return;
 
-    if (fadeDir == 0 && mix >= 1.0 && interpRemaining == 0)
-        processRange<true> (ch, numCh, start, len);
+    const bool simple = fadeDir == 0 && mix >= 1.0 && interpRemaining == 0;
+    if (dynRunning)
+    {
+        if (simple) processRange<true, true> (ch, numCh, start, len);
+        else        processRange<false, true> (ch, numCh, start, len);
+    }
     else
-        processRange<false> (ch, numCh, start, len);
+    {
+        if (simple) processRange<true, false> (ch, numCh, start, len);
+        else        processRange<false, false> (ch, numCh, start, len);
+    }
 }
-
-template void EqBand::processRange<true> (double* const*, int, int, int) noexcept;
-template void EqBand::processRange<false> (double* const*, int, int, int) noexcept;
 
 } // namespace prism

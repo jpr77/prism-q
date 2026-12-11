@@ -289,3 +289,40 @@ La causa se reprodujo en Linux compilando con `-mfma -ffp-contract=fast`. Con FM
 calcula `-24 + 0.01f·2400` sin redondear el producto intermedio, así que el valor por defecto de "Salida" quedaba
 en −5,4·10⁻⁷ dB en lugar de 0 dB. Eso rompía la identidad bit a bit (inaudible, pero viola una regla del
 proyecto). Al desactivar la contracción, arm64 y x86_64 calculan igual. Los algoritmos DSP no cambian.
+
+## Fase 5.1 y Fase 6 — EQ dinámico (2026-12-11)
+
+**D57 — Criterio de estabilidad de la dinámica.** El criterio inicial de DSP_SPEC era un pico menor de +40 dBFS.
+No tenía sentido con ganancias de hasta ±45 dB por banda apiladas: la misma sesión **sin** dinámica ya llega a
++104,8 dBFS, y es ganancia legítima. Se sustituye por una prueba de estabilidad real: con los parámetros congelados
+y la entrada en silencio, la cola debe decaer ≥ 20 dB en 10 s. Resultado: llega a cero exacto.
+
+**D58 — Detector de dos etapas.**
+- Funcionamiento: retención de pico con caída (liberación) y, sobre ella, un polo de subida (ataque).
+- Motivo: un polo sobre la señal rectificada solo "carga" cerca de las crestas, y con señales tonales su
+  constante efectiva es varias veces la nominal.
+- Medido: ataque 5/20/50 ms → 5/20/50 ms; liberación 100/400/1000 ms → 95/379/918 ms.
+
+**D59 — Decisión estática/dinámica por perfil de nivel (heurística, no IA).**
+- **Cálculo del perfil:** se hace durante el análisis, con el mismo detector, en 29 bandas de 1/3 de octava, y
+  se guarda en el proyecto.
+- **Alternativa descartada:** reprocesar el audio al generar las propuestas. No es posible al reabrir un
+  proyecto, porque el audio no se guarda.
+- **Criterio:**
+  - la región debe variar ≥ 6 dB (p90 − p50);
+  - **y** ≥ 3 dB más que la señal completa;
+  - **y** debe haber un hallazgo que pueda ser intermitente.
+- **Por qué el segundo criterio:** en el banco, sin él, 6 de 17 grabaciones recibían bandas dinámicas por la
+  propia variación musical (golpes de batería, sílabas). Con él, solo una mezcla, con 2 bandas.
+
+**D60 — Migración de parámetros ausentes.** JUCE deja con su valor **actual** los parámetros que no figuran en un
+estado. Al abrir un proyecto antiguo sobre una instancia con dinámica, esta seguiría activa. `setStateInformation`
+añade los parámetros ausentes con su valor por defecto. Esto cubre también el `active` de la Fase 4 y cualquier
+parámetro futuro. La prueba `Phase6_LegacyStateClearsDynamics` lo comprueba.
+
+**D61 — Dinámica solo en fase mínima (v1).** El FIR de fase lineal usa la curva estática. Para llevar la
+dinámica a fase lineal hace falta un diseño propio (curva variable en el tiempo o un IIR complementario
+alineado), que corresponde a la fase 6B. Se documenta y se prueba (la misma banda en fase lineal da +0,00 dB).
+
+**D62 — Trabajo en una rama.** La especificación maestra pide no publicar cambios sin validar en `main`. La Fase 6
+avanza en `fase6-dynamic-eq`. La línea base queda en el tag local `baseline-fase5` (`32a4f81`).

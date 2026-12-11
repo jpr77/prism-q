@@ -9,10 +9,21 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 | 3 | EQOptimizer multiobjetivo + CandidateGenerator (3 curvas independientes A/B/C, nombres por instrumento), comparación A/B/C/Original a igual sonoridad, ciego, aplicar con deshacer, modo Simple/Avanzado | **Completa** (Linux; Windows vía CI) |
 | 4 | Control manual profesional y experiencia híbrida: edición gráfica completa, Band Pass, activar/desactivar, selección múltiple, valores exactos, personalización de propuestas, bloqueo de bandas, Band Solo, deshacer por gesto, auto gain sobre la señal | **Completa** (Linux; Windows vía CI) |
 | 5 | Inteligencia musical y psicoacústica de las propuestas: hallazgos nasal y brillo, ruido de fondo corregido, intenciones adaptativas, estrategia conservadora, explicaciones, banco de evaluación frente a la Fase 3 y kit de escucha a ciegas | **Completa** (Linux; Windows vía CI) |
-| 6 | DynamicEQ por banda, compensación de sonoridad medida en tiempo real, protección de transientes | Pendiente |
-| 7 | Comunicación entre instancias, detección de conflictos, propuestas complementarias | Pendiente |
-| 8 | Referencias (WAV/FLAC/MP3), separación de fuentes opcional | Pendiente |
-| 9 | Optimización (SIMD), pruebas auditivas ciegas con usuarios, instalador Windows, firma | Pendiente |
+| 5.1 | Auditoría y estabilización: especificación maestra, línea base congelada, matrices Pro-Q 4/smart:EQ 4/Ozone 12/Synkopa, plan de validación | **Completa** (rama `fase6-dynamic-eq`) |
+| 6 | EQ dinámico por banda: detector, umbral/rango/ratio/ataque/liberación, integración con A/B/C y decisión automática estática/dinámica | **v1 implementada y probada** (rama); falta sidechain externo, expansión descendente y validación en CI y perceptual |
+| 6B | DSP profesional: Nyquist, Tilt/All Pass/Brickwall, Natural Phase, fase lineal avanzada (incluida la dinámica) | Pendiente |
+| 6C | Dinámica espectral | Pendiente |
+| 7 | Intelligent Mix Network: comunicación entre instancias, enmascaramiento, coordinación, rollback | Pendiente |
+| 8 / 8B | Reference Intelligence (EQ Match, perfiles) / Auto Adaptive, Lock & Reoptimize, Quick/Advanced/Deep | Pendiente |
+| 9 | Carácter (saturación opcional validada) | Pendiente |
+| 10 | UX profesional | Pendiente |
+| 11 | PRISM Q Professional: rendimiento, compatibilidad (CLAP), candidato de lanzamiento | Pendiente |
+| 12 | PRISM Core como librería compartida | Pendiente |
+| 13–15 | PRISM Master (Essential, Advanced, Intelligent Mastering, Professional) | Pendiente |
+| 16–17 | Integración de la suite y compilación, validación y entrega finales | Pendiente |
+
+La numeración anterior (fases 6–9 de la versión inicial del ROADMAP) queda absorbida por esta secuencia
+(`MASTER_SPEC.md` §15).
 
 ## Fase 1 — criterios de salida
 - [x] Núcleo DSP sin JUCE con pruebas: respuesta en frecuencia vs. analítica, estabilidad,
@@ -54,3 +65,14 @@ Cada fase termina con: compilación funcional, pruebas automáticas en verde y d
 - [x] Silencio rechazado; señal 30 dB más baja → mismas propuestas; pico tras igualar sonoridad +1,2 dB de media.
 - [x] Kit de escucha a ciegas a −23 LUFS preparado.
 - [ ] Resultados de la escucha a ciegas con personas.
+
+
+## Fase 6 — criterios de salida (v1)
+- [x] Criterios definidos antes de medir (`docs/DSP_SPEC.md`) y cumplidos: neutralidad, computador de ganancia
+      < 0,1 dB, balística ±25 %, sin clics, estabilidad, invariancia al bloque, 0 asignaciones, CPU.
+- [x] Proyectos antiguos sin cambios (migración explícita de parámetros ausentes, D60).
+- [x] Decisión automática estática/dinámica verificada con el motor real; abstención en material sano (banco).
+- [x] pluginval strictness 10 (Linux, sin red).
+- [ ] CI de Windows y Linux en la rama; distribución con macOS.
+- [ ] Sidechain externo, expansión descendente, dinámica en fase lineal.
+- [ ] Escucha humana (G5).

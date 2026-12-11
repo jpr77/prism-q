@@ -30,6 +30,7 @@ struct AnalysisSummary
     std::vector<analysis::Finding> findings;
     std::vector<analysis::Resonance> resonances;
     std::vector<float> curveFreqs, curveDb; // espectro analizado, 1/6 oct
+    analysis::LevelProfile levelProfile;     // Fase 6
 
     analysis::Instrument effective() const noexcept { return userOverride.value_or (detected); }
 };

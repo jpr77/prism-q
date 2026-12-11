@@ -46,6 +46,9 @@ public:
 
     // Medidores (pico, lectura desde la UI)
     std::atomic<float> inPeak[2] {}, outPeak[2] {};
+    // EQ dinámico: variación aplicada ahora mismo por banda (dB) y si la dinámica está corriendo (lectura desde la UI)
+    std::atomic<float> dynGainDb[kMaxBands] {};
+    std::atomic<bool> dynRunning[kMaxBands] {};
 
 private:
     void processChunk (float* const* io, int numCh, int n, const EngineControls& c, SpectrumAnalyzer* analyzer) noexcept;

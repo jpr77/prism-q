@@ -9,6 +9,12 @@ solo la que elijas pasa a las bandas (con deshacer). Desde la Fase 4 se puede pe
 restaurar…) y desde la Fase 5 cada propuesta explica qué corrige y por qué, a partir de lo medido. Ver
 [ROADMAP.md](ROADMAP.md).
 
+**En desarrollo (rama `fase6-dynamic-eq`): EQ dinámico.** Cada Bell o shelf puede actuar solo cuando su región
+suena fuerte (umbral, rango ±, ratio, ataque, liberación; solo en fase mínima). Las propuestas vuelven dinámica una
+banda únicamente cuando el problema medido es intermitente; es una heurística verificada (`docs/DSP_SPEC.md`).
+La especificación del proyecto completo (PRISM Q + PRISM Master) está en [MASTER_SPEC.md](MASTER_SPEC.md), y el
+estado real en [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+
 ![Interfaz Fase 3](docs/img/ui_phase3.png)
 
 ## Qué hace hoy

@@ -787,6 +787,11 @@ CandidateSet generateCandidates (const SuggestInput& input)
             for (int j = i + 1; j < 3; ++j) m = std::min (m, distance (i, j));
         set.minDistanceDb = m;
     }
+    // Fase 6: las bandas que corrigen un problema intermitente pasan a ser dinámicas (DynamicsAdvisor)
+    if (input.dynamicBands)
+        for (auto& c : set.candidates)
+            for (auto& a : adviseDynamics (c.bands, c.numBands, input.levelProfile, input.findings, input.resonances))
+                c.reasons.push_back (a.reason);
     set.conservative = input.confidence < 0.6;
     set.valid = true;
     set.processingSec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();

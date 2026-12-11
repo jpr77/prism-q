@@ -11,6 +11,7 @@
 #include "ResonanceDetector.h"
 #include "SpectralAnalysis.h"
 #include "VggTagger.h"
+#include "DynamicsAdvisor.h"
 
 namespace prism::analysis
 {
@@ -45,6 +46,7 @@ struct AnalysisResult
     SpectralProfile spectrum;
     ResonanceReport resonances;
     std::vector<Finding> findings; // ordenados por severidad
+    LevelProfile levelProfile;     // Fase 6: distribución temporal del nivel por 1/3 oct (decisión estática/dinámica)
 };
 
 /** Analiza audio (L y opcionalmente R) a sampleRate. tagger debe estar cargado (si no, solo descriptores). */
