@@ -2,23 +2,32 @@
 
 Ecualizador VST3 con análisis inteligente (en desarrollo por fases). Código, algoritmos e interfaz propios.
 
-**Estado: Fase 5 completa** — pulsa **ANALYZE** mientras suena la pista: PRISM Q identifica el
+**Estado: Fase 6 (EQ dinámico, v1) integrada en `main`.** Fases 1–5 completas. Pulsa **ANALYZE** mientras suena la pista: PRISM Q identifica el
 instrumento, mide la señal, detecta problemas y propone **tres ecualizaciones distintas (A/B/C)** con
 nombres adaptados al instrumento. Las escuchas a igual sonoridad frente al original, también a ciegas, y
 solo la que elijas pasa a las bandas (con deshacer). Desde la Fase 4 se puede personalizar todo a mano (bloquear bandas, escuchar una banda aislada,
 restaurar…) y desde la Fase 5 cada propuesta explica qué corrige y por qué, a partir de lo medido. Ver
 [ROADMAP.md](ROADMAP.md).
 
-**En desarrollo (rama `fase6-dynamic-eq`): EQ dinámico.** Cada Bell o shelf puede actuar solo cuando su región
-suena fuerte (umbral, rango ±, ratio, ataque, liberación; solo en fase mínima). Las propuestas vuelven dinámica una
-banda únicamente cuando el problema medido es intermitente; es una heurística verificada (`docs/DSP_SPEC.md`).
-La especificación del proyecto completo (PRISM Q + PRISM Master) está en [MASTER_SPEC.md](MASTER_SPEC.md), y el
-estado real en [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+**EQ dinámico (Fase 6, v1).** Cada Bell o shelf puede actuar solo cuando su región suena fuerte (umbral, rango ±,
+ratio, ataque, liberación; solo en fase mínima, sin sidechain externo todavía). Las propuestas vuelven dinámica una
+banda únicamente cuando el problema medido es intermitente; es una regla basada en mediciones, no un modelo de IA
+(`docs/DSP_SPEC.md`).
+
+**Qué falta y qué no se ha probado:** PRISM Master y PRISM Core (la especificación completa está en
+[MASTER_SPEC.md](MASTER_SPEC.md)), la escucha humana (no hay pruebas ciegas hechas) y la comparación con otros
+ecualizadores. No se afirma que PRISM Q supere a ninguno. El estado real, requisito por requisito, está en
+[docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+
+**Compilaciones:** el CI compila y prueba en Windows, macOS (VST3 y AU, Apple Silicon e Intel) y Linux, y pasa
+pluginval y el verificador de Synkopa. Los binarios **no están firmados ni notarizados** y no hay ninguna Release
+publicada; los paquetes están como artefactos del workflow `distribution` (ver [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)).
 
 ![Interfaz Fase 3](docs/img/ui_phase3.png)
 
 ## Qué hace hoy
-- 24 bandas: Bell, Low Shelf, High Shelf, Low Cut, High Cut (6–96 dB/oct) y Notch.
+- 24 bandas: Bell, Low Shelf, High Shelf, Low Cut, High Cut (6–96 dB/oct), Notch y Band Pass.
+- EQ dinámico por banda (Bell y shelves): umbral, rango, ratio, ataque y liberación.
 - Cada banda puede actuar en Stereo, Left, Right, Mid o Side.
 - Fase mínima (latencia 0, SVF de 64 bits) o fase lineal (FIR, latencia reportada al host).
 - Cambios de parámetros sin clics, intensidad global de 0 a 150 %, auto gain y botón Original
@@ -44,8 +53,12 @@ Si `third_party/JUCE` no existe, CMake descarga JUCE 9.0.7 automáticamente.
 **Instalar:** copia la carpeta `build\src\plugin\PrismQ_artefacts\Release\VST3\PRISM Q.vst3`
 a `C:\Program Files\Common Files\VST3\` y vuelve a escanear los plugins en tu DAW.
 
-**Alternativa sin instalar nada:** sube el repositorio a GitHub. El workflow `.github/workflows/build.yml`
-compila y prueba en Windows y publica el VST3 como artefacto descargable.
+**Alternativa sin instalar nada:** el workflow `.github/workflows/build.yml` compila y prueba en cada push y
+publica el VST3 de Windows como artefacto. El workflow `distribution` (manual) genera los paquetes de Windows, macOS
+y Linux. En un repositorio público los runners estándar de GitHub son gratuitos.
+
+**JUCE:** se usa la 9.0.7 fijada por commit, con un parche de una línea (`patches/juce`, ver D63) que CMake aplica
+solo; corrige un cierre del editor en Linux.
 
 ## Compilar en Linux (pruebas)
 ```bash
@@ -123,7 +136,12 @@ grandes crecen menos que las pequeñas, para no exagerar).
 ## Documentación
 [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md) · [CLAUDE.md](CLAUDE.md) ·
 [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/LIMITATIONS.md](docs/LIMITATIONS.md) ·
-[docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)
+[docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) ·
+[docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) · [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) ·
+[docs/LICENSING.md](docs/LICENSING.md)
+
+**Privacidad:** todo el procesamiento es local; sin telemetría ni envío de audio. Ver [PRIVACY.md](PRIVACY.md).
 
 ## Licencia
-Pendiente de decisión del propietario (afecta a JUCE: AGPLv3 o licencia JUCE). Ver docs/DEPENDENCIES.md.
+Pendiente de decisión del propietario (afecta a JUCE: AGPLv3 o licencia JUCE). Hasta entonces el repositorio no
+tiene licencia. Ver [docs/LICENSING.md](docs/LICENSING.md) y docs/DEPENDENCIES.md.

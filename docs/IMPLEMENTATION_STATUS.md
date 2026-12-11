@@ -1,6 +1,6 @@
 # Estado de implementación — matriz trazable de requisitos
 
-**Referencia:** `MASTER_SPEC.md`. Actualizado el 11-12-2026, en la rama `fase6-dynamic-eq`.
+**Referencia:** `MASTER_SPEC.md`. Actualizado el 11-12-2026, en `main` (commit d1bbf67 y posteriores).
 
 **Estados posibles**, en orden de avance:
 - pendiente
