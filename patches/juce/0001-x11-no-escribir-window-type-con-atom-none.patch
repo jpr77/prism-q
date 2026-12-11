@@ -1,0 +1,13 @@
+diff --git a/modules/juce_gui_basics/native/juce_XWindowSystem_linux.cpp b/modules/juce_gui_basics/native/juce_XWindowSystem_linux.cpp
+index 77b3dd6..879a895 100644
+--- a/modules/juce_gui_basics/native/juce_XWindowSystem_linux.cpp
++++ b/modules/juce_gui_basics/native/juce_XWindowSystem_linux.cpp
+@@ -3246,7 +3246,7 @@ void XWindowSystem::removeWindowDecorations (::Window windowH) const
+ 
+     hints = XWindowSystemUtilities::Atoms::getIfExists (display, "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE");
+ 
+-    if (hints != None)
++    if (hints != None && atoms.windowType != None)
+     {
+         XWindowSystemUtilities::ScopedXLock xLock;
+         xchangeProperty (windowH, atoms.windowType, XA_ATOM, 32, &hints, 1);

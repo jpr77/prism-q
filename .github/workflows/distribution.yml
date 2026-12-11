@@ -298,6 +298,24 @@ jobs:
           for c in r.get('checks', []): print('  ', 'OK ' if c.get('ok') else ('AVISO' if c.get('warn') else 'FALLO'), c.get('check'), '-', c.get('detail',''))
           " | tee -a "$GITHUB_STEP_SUMMARY"
           echo "código de salida del verificador: $rc (0 funciona, 1 problemas, 2 falla)"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # Regresión de D63: servidor X donde existe _KDE_NET_WM_WINDOW_TYPE_OVERRIDE pero no
+            # _NET_WM_WINDOW_TYPE (lo que pasaba al azar mientras arrancaba openbox). Sin el parche de
+            # JUCE el editor se cierra con BadAtom; -noreset conserva el atom creado antes.
+            Xvfb :98 -noreset -screen 0 1600x1200x24 -nolisten tcp & sleep 2
+            DISPLAY=:98 python3 -c "
+          import ctypes; x=ctypes.cdll.LoadLibrary('libX11.so.6'); x.XOpenDisplay.restype=ctypes.c_void_p
+          x.XInternAtom.argtypes=[ctypes.c_void_p,ctypes.c_char_p,ctypes.c_int]; x.XInternAtom.restype=ctypes.c_ulong
+          d=x.XOpenDisplay(None); assert d
+          assert x.XInternAtom(d,b'_KDE_NET_WM_WINDOW_TYPE_OVERRIDE',0) and not x.XInternAtom(d,b'_NET_WM_WINDOW_TYPE',1)
+          x.XCloseDisplay(ctypes.c_void_p(d))"
+            set +e
+            DISPLAY=:98 "$checker" stage --json out/synkopa-${{ matrix.platform }}-regresion-x11.json --timeout 120
+            rc2=$?
+            set -e
+            echo "Regresión X11 (D63): código $rc2" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ $rc -eq 0 ] && rc=$rc2
+          fi
           exit $rc
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

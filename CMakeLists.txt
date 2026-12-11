@@ -104,14 +104,20 @@ if(PRISM_BUILD_TESTS)
 endif()
 
 if(PRISM_BUILD_PLUGIN)
+    # Parches mínimos sobre JUCE 9.0.7 (patches/juce, D63). Se aplican igual al clon local y a FetchContent.
+    set(PRISM_JUCE_PATCH_ARGS -DPATCH_DIR=${CMAKE_CURRENT_SOURCE_DIR}/patches/juce
+                              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyJucePatches.cmake)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE/CMakeLists.txt)
+        execute_process(COMMAND ${CMAKE_COMMAND} -DJUCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE
+                                ${PRISM_JUCE_PATCH_ARGS} COMMAND_ERROR_IS_FATAL ANY)
         add_subdirectory(third_party/JUCE EXCLUDE_FROM_ALL)
     else()
         include(FetchContent)
         # Fijado por commit (no solo por tag) para que la dependencia no pueda cambiar sin que se note.
         # ae9ad0d7… = tag 9.0.7. El CI clona el tag y verifica este mismo SHA (.github/workflows).
         FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-                                  GIT_TAG ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a)
+                                  GIT_TAG ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a
+                                  PATCH_COMMAND ${CMAKE_COMMAND} -DJUCE_DIR=<SOURCE_DIR> ${PRISM_JUCE_PATCH_ARGS})
         FetchContent_MakeAvailable(JUCE)
     endif()
     add_subdirectory(src/plugin)

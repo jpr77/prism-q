@@ -26,6 +26,6 @@
    - corrección del warping cerca de Nyquist (criterio: < 0,1 dB hasta 0,45·fs en Bell);
    - Tilt Shelf y Flat Tilt;
    - dinámica en fase lineal (D61).
-4. **Investigación de Synkopa en Linux:** reproducir el cierre intermitente del editor con un build de depuración
-   (símbolos sin `strip`) bajo el verificador, y considerar un parche de JUCE (`removeWindowDecorations`).
+4. **Synkopa en Linux:** resuelto con el parche de JUCE de D63. Queda pendiente proponer el arreglo a JUCE, y
+   solo con autorización.
 5. **CLAP:** evaluar clap-juce-extensions (MIT) frente a JUCE 9.0.7; Synkopa v0.9.53 ya acepta CLAP.

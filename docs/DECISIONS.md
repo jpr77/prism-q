@@ -326,3 +326,20 @@ alineado), que corresponde a la fase 6B. Se documenta y se prueba (la misma band
 
 **D62 — Trabajo en una rama.** La especificación maestra pide no publicar cambios sin validar en `main`. La Fase 6
 avanza en `fase6-dynamic-eq`. La línea base queda en el tag local `baseline-fase5` (`32a4f81`).
+
+**D63 — Parche mínimo de JUCE para el cierre del editor en Linux (Synkopa).** En
+`XWindowSystem::removeWindowDecorations`, JUCE 9.0.7 comprueba que exista el atom `_KDE_NET_WM_WINDOW_TYPE_OVERRIDE`
+pero escribe en `atoms.windowType` sin comprobar que no sea `None`. `atoms.windowType` se lee una sola vez al
+iniciar el sistema de ventanas, con `only_if_exists`. Si en ese momento el servidor X no tenía
+`_NET_WM_WINDOW_TYPE` y después aparece el atom de KDE (lo que ocurre si openbox arranca mientras se carga el
+plugin), JUCE envía `ChangeProperty` con el atom 0. El manejador por defecto de Xlib termina el proceso del
+anfitrión.
+- **Reproducción determinista:** Xvfb con `-noreset` y solo el atom de KDE creado. Con
+  `synkopa-plugin-check` @ 5353f418 sin el parche, el resultado es `BadAtom` y "the plugin crashed during
+  `editor`", igual que en el CI. Con el parche, "works".
+- **Cambio:** una condición (`&& atoms.windowType != None`) en `patches/juce/0001-…patch`.
+  `cmake/ApplyJucePatches.cmake` lo aplica una sola vez, tanto al clon de `third_party/JUCE` como a la descarga
+  de FetchContent. Si no aplica limpio, la configuración falla.
+- **Regresión en CI:** el trabajo de Synkopa en Linux repite el verificador en ese mismo servidor X.
+- Es una modificación de JUCE. Con AGPLv3 basta con publicarla (ya está en el repositorio). Con la licencia
+  comercial también está permitida. Conviene proponerla a JUCE, pero no se ha enviado nada.

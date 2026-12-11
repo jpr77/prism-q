@@ -5,7 +5,7 @@ completos se generan en `THIRD-PARTY-LICENSES.txt` con cada compilación de dist
 
 | Dependencia | Versión | Licencia | Uso | Estado |
 |---|---|---|---|---|
-| JUCE | 9.0.7 (commit ae9ad0d7…, verificado en CI) | AGPLv3 **o** licencia JUCE (Starter gratis hasta 20 000 USD/año de ingresos; Indie/Pro de pago por encima) | Framework de plugin y UI | Integrado (`third_party/JUCE`) |
+| JUCE | 9.0.7 (commit ae9ad0d7…, verificado en CI) | AGPLv3 **o** licencia JUCE (Starter gratis hasta 20 000 USD/año de ingresos; Indie/Pro de pago por encima) | Framework de plugin y UI | Integrado (`third_party/JUCE`), con un parche de una línea (`patches/juce`, D63) |
 | VST3 SDK | 3.8.0 (incluido en JUCE) | MIT (desde VST 3.8, oct-2025) | Formato VST3 | Integrado |
 | ONNX Runtime | — | MIT | Inferencia | **No necesario en Fase 2**: la red se ejecuta con código C++ propio (ver D16) |
 | **musicnn MTT_vgg** (MTG-UPF) | 0.1.0 (PyPI) | ISC (código y pesos) | Etiquetado musical (50 etiquetas) | **Integrado** (`resources/models/mtt_vgg.pqnn`, 2,5 MB). Nota: entrenado con MagnaTagATune, cuyos audios son CC BY-NC-SA; la licencia de los pesos declarada por los autores es ISC. Revisión legal recomendada antes de vender |
